@@ -40,6 +40,51 @@
 | Logical data shards | 32 initially |
 | Application capacity | about 14 stateless instances at 5,000 combined RPS/instance |
 
+
+## Calculation walkthrough
+
+The calculations use exact scales in the estimate table. Keep the units consistent and round only at the end.
+
+1. **DAU and per-user activity**: start with **10M DAU**. The estimate assumes about **20 read actions/user/day** and **100 write actions/user/day**.
+   - Reads/day = 10M × 20 = **200M**.
+   - Writes/day = 10M × 100 = **1000M**.
+
+2. **Average QPS**: divide daily actions by 86,400 seconds/day.
+   - Read QPS = 200M ÷ 86,400 ≈ **2315 reads/sec**.
+   - Write QPS = 1000M ÷ 86,400 ≈ **11574 writes/sec**.
+
+3. **Peak QPS**: multiply the combined average by the chosen peak multiplier.
+   - Combined average = 2315 + 11574 = **13889 RPS**.
+   - Peak = (2315 + 11574) × 5 ≈ **69444 RPS**.
+
+4. **Record and storage size**: use the average durable record size of **2000 KB**.
+   - Daily = 1000M records/day × 2000 KB = **2000.00 TB**.
+   - Yearly = 2000.00 TB × 365 = **730000.00 TB**.
+   - Five-year = 730000.00 TB × 5 = **3650000.00 TB**.
+
+5. **Replication overhead**: multiply logical daily storage by the replica factor shown in the table.
+   - Replication = **6000.00 TB/day at factor 3** for the stated replication factor.
+
+6. **Ingress bandwidth**: convert average write QPS × write payload × 8 bits/byte.
+   - Calculation: **1000.0 KB/write × 11574 writes/sec × 8 bits/byte ÷ 1M** = **92592.6 Mbps**. Use peak write QPS with a safety factor for burst capacity.
+
+7. **Egress bandwidth**: convert average read QPS × read payload × 8 bits/byte.
+   - Calculation: **1999.8 KB/read × 2315 reads/sec × 8 bits/byte ÷ 1M** = **37037.0 Mbps"**. For object/CDN-heavy systems, add the CDN-origin and large-file transfer separately.
+
+8. **Cache memory**: retain a hot working set of approximately 0.5% of the high-volume daily payload, adjusted for hit rate, object metadata, and replica overhead.
+   - Starting target: **200 GB**. Then validate it against the 95% cache-hit design target and the actual hot-key distribution.
+
+9. **Database throughput**: add average reads and writes.
+   - **13889 operations/sec average**. Plan for the peak-to-average ratio and reserve capacity for retries, reconciliation, replicas, and maintenance.
+
+10. **Shards and application instances**:
+   - Logical shards: **32 initially**. For a detailed capacity check, use 2 TB per shard and also verify IOPS, CPU, memory, and throughput.
+   - Application instances: **about 14 stateless instances at 5,000 combined RPS/instance**. This assumes roughly 5,000 combined RPS per stateless instance and should be load-tested.
+
+### Practice rule
+
+For an interview, show the assumptions, one formula per line, and the final rounded number. The strongest answer also states which multiplier is sensitive: **read/write ratio, peak multiplier, replica factor, cache hit ratio, or average payload size**.
+
 **Formula checks:** reads/day = DAU × reads/user; write QPS = writes/day ÷ 86,400; peak = (read QPS + write QPS) × peak multiplier; storage = writes/day × record size; cache ≈ 0.5% of hot daily payload. Add throughput, IOPS, and five-year growth to the shard count.
 
 ## 4. API design
