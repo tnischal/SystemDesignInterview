@@ -143,6 +143,10 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
 
+
+
+![WhatsApp / Chat System - high-level architecture flow](diagrams/06-whatsapp-chat.svg)
+
 ### Step-by-step data flow
 
 1. **Connect.** The client establishes an authenticated WebSocket connection.

@@ -141,6 +141,10 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
 
+
+
+![Idempotency Service - high-level architecture flow](diagrams/19-idempotency-service.svg)
+
 ### Step-by-step data flow
 
 1. **Receive.** A mutation includes a tenant, operation, and idempotency key.

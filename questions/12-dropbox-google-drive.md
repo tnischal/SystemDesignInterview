@@ -145,6 +145,10 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
 
+
+
+![Dropbox / Google Drive - high-level architecture flow](diagrams/12-dropbox-google-drive.svg)
+
 ### Step-by-step data flow
 
 1. **Start.** A desktop or web client creates a file, folder, or upload session.

@@ -144,6 +144,10 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
 
+
+
+![Multi-Tenant SaaS Application - high-level architecture flow](diagrams/25-multi-tenant-saas.svg)
+
 ### Step-by-step data flow
 
 1. **Onboard.** Administrators create a tenant, region, tier, limits, and keys.

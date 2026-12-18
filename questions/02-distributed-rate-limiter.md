@@ -142,6 +142,10 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
 
+
+
+![Distributed Rate Limiter - high-level architecture flow](diagrams/02-distributed-rate-limiter.svg)
+
 ### Step-by-step data flow
 
 1. **Receive.** An API gateway sends a request key and policy scope with the user request.

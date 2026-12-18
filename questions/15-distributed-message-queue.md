@@ -143,6 +143,10 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
 
+
+
+![Distributed Message Queue - high-level architecture flow](diagrams/15-distributed-message-queue.svg)
+
 ### Step-by-step data flow
 
 1. **Produce.** A producer sends a record with topic, key, value, and optional headers.
