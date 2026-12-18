@@ -115,15 +115,41 @@ All mutations accept `Idempotency-Key`, return a stable resource ID, and expose 
 
 ## 5. Database schema design
 
-The database is a map of durable facts, not a place to hide every intermediate decision. Each table below should have a primary key, an ownership key, a version or timestamp, and only the fields needed by this domain. The schema also records state transitions and indexes fields that support real API queries. The important entities are:
+Below is a **sample PostgreSQL schema** for the core durable data. It is intentionally small enough to learn from; production deployments would add tenant-specific partitioning, migrations, retention rules, and operational indexes. The database is the source of truth: Redis or another cache can be rebuilt from it.
 
-- `notifications(id PK,...)`
-- `delivery_attempts(...)`
-- `preferences(...)`
-- `provider_events(...)`
+```sql
+CREATE TABLE notifications (
+  notification_id UUID PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  recipient_id UUID NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('push','email','sms','in_app')),
+  template_id TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  status TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  scheduled_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, idempotency_key)
+);
+CREATE TABLE delivery_attempts (
+  attempt_id UUID PRIMARY KEY,
+  notification_id UUID NOT NULL REFERENCES notifications(notification_id),
+  provider TEXT NOT NULL,
+  attempt_no INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  attempted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (notification_id, provider, attempt_no)
+);
+CREATE TABLE notification_preferences (
+  recipient_id UUID NOT NULL,
+  channel TEXT NOT NULL,
+  enabled BOOLEAN NOT NULL,
+  quiet_hours JSONB,
+  PRIMARY KEY (recipient_id, channel)
+);
+```
 
-
-Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, append-only event tables, and outbox records. Sensitive values are encrypted or tokenized.
+**How to read it:** a primary key uniquely identifies a row; foreign keys connect related records; `CHECK` and `UNIQUE` constraints protect important rules even if application code has a bug. Store money as integer minor units, timestamps in UTC, and sensitive credentials as references to a secret manager rather than plain text.
 
 ## 6. High-level architecture
 
@@ -171,6 +197,20 @@ Caching is a copy of frequently used data placed closer to the request. It makes
 - Use stale-while-revalidate for tolerant reads and request coalescing for cold misses.
 - Cache TTL and invalidation tokens prevent old-region/config values from surviving a failover.
 - Never cache secrets or authoritative mutable financial, inventory, or identity state.
+
+
+
+### Example cache schema
+
+Redis does not require fixed columns like SQL, so define a predictable key, value shape, expiration, and invalidation event. These are **cache examples**, not authoritative records. Values should be JSON or typed Redis structures, kept small, and scoped by tenant/region where applicable.
+
+| Redis key pattern | Example value / Redis type | Suggested TTL | Invalidation or safety rule |
+|---|---|---|---|
+| `template:{tenant}:{locale}:{template_id}` | JSON: {"subject":"...","body":"...","version":8} | 5 min | Invalidate when template version is published. |
+| `prefs:{recipient_id}` | JSON map of channel preferences and quiet-hours | 1–5 min | Invalidate on preference update; enforce opt-out again before provider send. |
+| `provider-health:{provider}` | JSON: {"state":"healthy","retry_after":null} | 5–15 sec | Short TTL; circuit-breaker state is regional and not authoritative delivery status. |
+
+Use cache-aside for reads: check Redis, load from the database on a miss, then populate Redis. On writes, commit the source-of-truth change first and invalidate or version the cache afterward. A cache outage should cause a controlled database fallback or a documented degraded response, never a false success.
 
 ## 8. Database indexing and sharding
 

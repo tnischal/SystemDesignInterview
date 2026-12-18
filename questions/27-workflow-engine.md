@@ -115,16 +115,47 @@ All mutations accept `Idempotency-Key`, return a stable resource ID, and expose 
 
 ## 5. Database schema design
 
-The database is a map of durable facts, not a place to hide every intermediate decision. Each table below should have a primary key, an ownership key, a version or timestamp, and only the fields needed by this domain. The schema also records state transitions and indexes fields that support real API queries. The important entities are:
+Below is a **sample PostgreSQL schema** for the core durable data. It is intentionally small enough to learn from; production deployments would add tenant-specific partitioning, migrations, retention rules, and operational indexes. The database is the source of truth: Redis or another cache can be rebuilt from it.
 
-- `workflows(...)`
-- `workflow_runs(...)`
-- `task_runs(...)`
-- `workflow_events(...)`
-- `timers(...)`
+```sql
+CREATE TABLE workflow_definitions (
+  workflow_id UUID NOT NULL,
+  version INTEGER NOT NULL,
+  tenant_id UUID NOT NULL,
+  definition JSONB NOT NULL,
+  published_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workflow_id, version)
+);
+CREATE TABLE workflow_runs (
+  run_id UUID PRIMARY KEY,
+  workflow_id UUID NOT NULL,
+  workflow_version INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  cursor JSONB NOT NULL,
+  input_ref TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  FOREIGN KEY (workflow_id, workflow_version) REFERENCES workflow_definitions(workflow_id, version)
+);
+CREATE TABLE workflow_events (
+  run_id UUID NOT NULL REFERENCES workflow_runs(run_id),
+  sequence BIGINT NOT NULL,
+  event_id UUID NOT NULL UNIQUE,
+  event_type TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, sequence)
+);
+CREATE TABLE workflow_tasks (
+  run_id UUID NOT NULL REFERENCES workflow_runs(run_id),
+  task_id TEXT NOT NULL,
+  state TEXT NOT NULL,
+  attempt INTEGER NOT NULL DEFAULT 0,
+  lease_until TIMESTAMPTZ,
+  PRIMARY KEY (run_id, task_id)
+);
+```
 
-
-Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, append-only event tables, and outbox records. Sensitive values are encrypted or tokenized.
+**How to read it:** a primary key uniquely identifies a row; foreign keys connect related records; `CHECK` and `UNIQUE` constraints protect important rules even if application code has a bug. Store money as integer minor units, timestamps in UTC, and sensitive credentials as references to a secret manager rather than plain text.
 
 ## 6. High-level architecture
 
@@ -172,6 +203,20 @@ Caching is a copy of frequently used data placed closer to the request. It makes
 - Use stale-while-revalidate for tolerant reads and request coalescing for cold misses.
 - Cache TTL and invalidation tokens prevent old-region/config values from surviving a failover.
 - Never cache secrets or authoritative mutable financial, inventory, or identity state.
+
+
+
+### Example cache schema
+
+Redis does not require fixed columns like SQL, so define a predictable key, value shape, expiration, and invalidation event. These are **cache examples**, not authoritative records. Values should be JSON or typed Redis structures, kept small, and scoped by tenant/region where applicable.
+
+| Redis key pattern | Example value / Redis type | Suggested TTL | Invalidation or safety rule |
+|---|---|---|---|
+| `workflow:{id}:v{version}` | JSON compiled immutable workflow definition | 5–30 min or long-lived versioned | Publish a new definition version; existing runs remain pinned to their original version. |
+| `run:{run_id}:snapshot` | JSON: cursor, state, current task IDs | 2–10 sec | Update after durable event; SQL/event history is source of truth. |
+| `timer:{shard}:{due_bucket}` | Redis ZSET of timer IDs scored by due time | Short scheduling horizon | Timers are rebuildable from durable timer table; claim with lease/fencing. |
+
+Use cache-aside for reads: check Redis, load from the database on a miss, then populate Redis. On writes, commit the source-of-truth change first and invalidate or version the cache afterward. A cache outage should cause a controlled database fallback or a documented degraded response, never a false success.
 
 ## 8. Database indexing and sharding
 

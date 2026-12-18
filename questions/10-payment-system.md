@@ -115,15 +115,40 @@ All mutations accept `Idempotency-Key`, return a stable resource ID, and expose 
 
 ## 5. Database schema design
 
-The database is a map of durable facts, not a place to hide every intermediate decision. Each table below should have a primary key, an ownership key, a version or timestamp, and only the fields needed by this domain. The schema also records state transitions and indexes fields that support real API queries. The important entities are:
+Below is a **sample PostgreSQL schema** for the core durable data. It is intentionally small enough to learn from; production deployments would add tenant-specific partitioning, migrations, retention rules, and operational indexes. The database is the source of truth: Redis or another cache can be rebuilt from it.
 
-- `payments(...)`
-- `ledger_entries(...)`
-- `refunds(...)`
-- `reconciliation_records(...)`
+```sql
+CREATE TABLE payments (
+  payment_id UUID PRIMARY KEY,
+  merchant_id UUID NOT NULL,
+  amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
+  currency CHAR(3) NOT NULL,
+  state TEXT NOT NULL,
+  provider_ref TEXT,
+  idempotency_key TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, idempotency_key)
+);
+CREATE TABLE ledger_entries (
+  entry_id UUID PRIMARY KEY,
+  payment_id UUID NOT NULL REFERENCES payments(payment_id),
+  account_id UUID NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('debit','credit')),
+  amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
+  currency CHAR(3) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE refunds (
+  refund_id UUID PRIMARY KEY,
+  payment_id UUID NOT NULL REFERENCES payments(payment_id),
+  amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
+  state TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  UNIQUE (payment_id, idempotency_key)
+);
+```
 
-
-Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, append-only event tables, and outbox records. Sensitive values are encrypted or tokenized.
+**How to read it:** a primary key uniquely identifies a row; foreign keys connect related records; `CHECK` and `UNIQUE` constraints protect important rules even if application code has a bug. Store money as integer minor units, timestamps in UTC, and sensitive credentials as references to a secret manager rather than plain text.
 
 ## 6. High-level architecture
 
@@ -171,6 +196,20 @@ Caching is a copy of frequently used data placed closer to the request. It makes
 - Use stale-while-revalidate for tolerant reads and request coalescing for cold misses.
 - Cache TTL and invalidation tokens prevent old-region/config values from surviving a failover.
 - Never cache secrets or authoritative mutable financial, inventory, or identity state.
+
+
+
+### Example cache schema
+
+Redis does not require fixed columns like SQL, so define a predictable key, value shape, expiration, and invalidation event. These are **cache examples**, not authoritative records. Values should be JSON or typed Redis structures, kept small, and scoped by tenant/region where applicable.
+
+| Redis key pattern | Example value / Redis type | Suggested TTL | Invalidation or safety rule |
+|---|---|---|---|
+| `merchant-config:{merchant_id}` | JSON: provider routing, enabled methods, risk policy version | 30–120 sec | Invalidate on merchant configuration change; never include secret keys. |
+| `payment-status:{payment_id}` | JSON: state, currency, amount_minor, updated_at | 2–10 sec | Invalidate on every state transition; read source of truth for financial decisions. |
+| `idem:{merchant_id}:{key}` | JSON: operation hash, state, response reference | 24–72 hours | Use durable idempotency table as authority; cached response is only acceleration. |
+
+Use cache-aside for reads: check Redis, load from the database on a miss, then populate Redis. On writes, commit the source-of-truth change first and invalidate or version the cache afterward. A cache outage should cause a controlled database fallback or a documented degraded response, never a false success.
 
 ## 8. Database indexing and sharding
 

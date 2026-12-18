@@ -116,16 +116,43 @@ All mutations accept `Idempotency-Key`, return a stable resource ID, and expose 
 
 ## 5. Database schema design
 
-The database is a map of durable facts, not a place to hide every intermediate decision. Each table below should have a primary key, an ownership key, a version or timestamp, and only the fields needed by this domain. The schema also records state transitions and indexes fields that support real API queries. The important entities are:
+Below is a **sample PostgreSQL schema** for the core durable data. It is intentionally small enough to learn from; production deployments would add tenant-specific partitioning, migrations, retention rules, and operational indexes. The database is the source of truth: Redis or another cache can be rebuilt from it.
 
-- `files(...)`
-- `chunks(...)`
-- `file_versions(...)`
-- `shares(...)`
-- `change_journal(...)`
+```sql
+CREATE TABLE files (
+  file_id UUID PRIMARY KEY,
+  owner_id UUID NOT NULL,
+  parent_id UUID,
+  name TEXT NOT NULL,
+  current_version BIGINT NOT NULL,
+  deleted_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX files_parent_name ON files (owner_id, parent_id, name);
+CREATE TABLE file_versions (
+  file_id UUID NOT NULL REFERENCES files(file_id),
+  version BIGINT NOT NULL,
+  manifest JSONB NOT NULL,
+  created_by UUID NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (file_id, version)
+);
+CREATE TABLE chunks (
+  chunk_hash CHAR(64) PRIMARY KEY,
+  object_key TEXT NOT NULL,
+  size_bytes BIGINT NOT NULL,
+  ref_count BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE change_journal (
+  user_id UUID NOT NULL,
+  sequence BIGINT NOT NULL,
+  file_id UUID NOT NULL,
+  change_type TEXT NOT NULL,
+  PRIMARY KEY (user_id, sequence)
+);
+```
 
-
-Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, append-only event tables, and outbox records. Sensitive values are encrypted or tokenized.
+**How to read it:** a primary key uniquely identifies a row; foreign keys connect related records; `CHECK` and `UNIQUE` constraints protect important rules even if application code has a bug. Store money as integer minor units, timestamps in UTC, and sensitive credentials as references to a secret manager rather than plain text.
 
 ## 6. High-level architecture
 
@@ -173,6 +200,20 @@ Caching is a copy of frequently used data placed closer to the request. It makes
 - Use stale-while-revalidate for tolerant reads and request coalescing for cold misses.
 - Cache TTL and invalidation tokens prevent old-region/config values from surviving a failover.
 - Never cache secrets or authoritative mutable financial, inventory, or identity state.
+
+
+
+### Example cache schema
+
+Redis does not require fixed columns like SQL, so define a predictable key, value shape, expiration, and invalidation event. These are **cache examples**, not authoritative records. Values should be JSON or typed Redis structures, kept small, and scoped by tenant/region where applicable.
+
+| Redis key pattern | Example value / Redis type | Suggested TTL | Invalidation or safety rule |
+|---|---|---|---|
+| `file:{file_id}:v{version}` | JSON: file metadata and chunk manifest references | 30–120 sec | Invalidate on version/ACL changes; versioned keys avoid stale metadata collision. |
+| `changes:{user_id}:cursor:{cursor}` | JSON page of change-journal entries | 5–20 sec | Invalidate when a new journal sequence is appended; cursor remains durable. |
+| `share:{file_id}:{principal_id}` | JSON: role, permission version | 30–60 sec | Purge on ACL changes; authorize downloads against current ACL. |
+
+Use cache-aside for reads: check Redis, load from the database on a miss, then populate Redis. On writes, commit the source-of-truth change first and invalidate or version the cache afterward. A cache outage should cause a controlled database fallback or a documented degraded response, never a false success.
 
 ## 8. Database indexing and sharding
 

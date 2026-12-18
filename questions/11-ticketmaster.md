@@ -115,15 +115,37 @@ All mutations accept `Idempotency-Key`, return a stable resource ID, and expose 
 
 ## 5. Database schema design
 
-The database is a map of durable facts, not a place to hide every intermediate decision. Each table below should have a primary key, an ownership key, a version or timestamp, and only the fields needed by this domain. The schema also records state transitions and indexes fields that support real API queries. The important entities are:
+Below is a **sample PostgreSQL schema** for the core durable data. It is intentionally small enough to learn from; production deployments would add tenant-specific partitioning, migrations, retention rules, and operational indexes. The database is the source of truth: Redis or another cache can be rebuilt from it.
 
-- `events(...)`
-- `seats(event_id,seat_id PK,...)`
-- `reservations(...)`
-- `orders(...)`
+```sql
+CREATE TABLE events (
+  event_id UUID PRIMARY KEY,
+  venue_id UUID NOT NULL,
+  starts_at TIMESTAMPTZ NOT NULL,
+  status TEXT NOT NULL
+);
+CREATE TABLE seats (
+  event_id UUID NOT NULL REFERENCES events(event_id),
+  seat_id TEXT NOT NULL,
+  price_minor BIGINT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('available','held','sold')),
+  reservation_id UUID,
+  version BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (event_id, seat_id)
+);
+CREATE INDEX seats_available ON seats (event_id, state, seat_id);
+CREATE TABLE reservations (
+  reservation_id UUID PRIMARY KEY,
+  event_id UUID NOT NULL REFERENCES events(event_id),
+  customer_id UUID NOT NULL,
+  state TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  UNIQUE (customer_id, idempotency_key)
+);
+```
 
-
-Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, append-only event tables, and outbox records. Sensitive values are encrypted or tokenized.
+**How to read it:** a primary key uniquely identifies a row; foreign keys connect related records; `CHECK` and `UNIQUE` constraints protect important rules even if application code has a bug. Store money as integer minor units, timestamps in UTC, and sensitive credentials as references to a secret manager rather than plain text.
 
 ## 6. High-level architecture
 
@@ -171,6 +193,20 @@ Caching is a copy of frequently used data placed closer to the request. It makes
 - Use stale-while-revalidate for tolerant reads and request coalescing for cold misses.
 - Cache TTL and invalidation tokens prevent old-region/config values from surviving a failover.
 - Never cache secrets or authoritative mutable financial, inventory, or identity state.
+
+
+
+### Example cache schema
+
+Redis does not require fixed columns like SQL, so define a predictable key, value shape, expiration, and invalidation event. These are **cache examples**, not authoritative records. Values should be JSON or typed Redis structures, kept small, and scoped by tenant/region where applicable.
+
+| Redis key pattern | Example value / Redis type | Suggested TTL | Invalidation or safety rule |
+|---|---|---|---|
+| `event:{event_id}:seatmap:v{version}` | JSON/bitset: seat availability and price bands | 1–5 sec during onsale | Publish versioned snapshots; seat purchase always checks transactional inventory. |
+| `waitroom:{event_id}:{token}` | JSON: queue position, admission expiry | 60–180 sec | Signed token expires; revalidate before checkout. |
+| `reservation:{reservation_id}` | JSON: state, seat IDs, expires_at | Until lease expiry + short grace | Cache is advisory; SQL row and fencing/version check owns reservation. |
+
+Use cache-aside for reads: check Redis, load from the database on a miss, then populate Redis. On writes, commit the source-of-truth change first and invalidate or version the cache afterward. A cache outage should cause a controlled database fallback or a documented degraded response, never a false success.
 
 ## 8. Database indexing and sharding
 

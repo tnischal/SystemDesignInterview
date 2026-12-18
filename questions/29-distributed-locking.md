@@ -115,15 +115,27 @@ All mutations accept `Idempotency-Key`, return a stable resource ID, and expose 
 
 ## 5. Database schema design
 
-The database is a map of durable facts, not a place to hide every intermediate decision. Each table below should have a primary key, an ownership key, a version or timestamp, and only the fields needed by this domain. The schema also records state transitions and indexes fields that support real API queries. The important entities are:
+Below is a **sample PostgreSQL schema** for the core durable data. It is intentionally small enough to learn from; production deployments would add tenant-specific partitioning, migrations, retention rules, and operational indexes. The database is the source of truth: Redis or another cache can be rebuilt from it.
 
-- `locks(...)`
-- `lock_history(...)`
-- `participants(...)`
-- `epochs(...)`
+```sql
+CREATE TABLE lock_leases (
+  lock_name TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  fencing_token BIGINT NOT NULL,
+  lease_until TIMESTAMPTZ NOT NULL,
+  epoch BIGINT NOT NULL
+);
+CREATE TABLE lock_audit (
+  event_id UUID PRIMARY KEY,
+  lock_name TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  fencing_token BIGINT NOT NULL,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
 
-
-Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, append-only event tables, and outbox records. Sensitive values are encrypted or tokenized.
+**How to read it:** a primary key uniquely identifies a row; foreign keys connect related records; `CHECK` and `UNIQUE` constraints protect important rules even if application code has a bug. Store money as integer minor units, timestamps in UTC, and sensitive credentials as references to a secret manager rather than plain text.
 
 ## 6. High-level architecture
 
@@ -171,6 +183,20 @@ Caching is a copy of frequently used data placed closer to the request. It makes
 - Use stale-while-revalidate for tolerant reads and request coalescing for cold misses.
 - Cache TTL and invalidation tokens prevent old-region/config values from surviving a failover.
 - Never cache secrets or authoritative mutable financial, inventory, or identity state.
+
+
+
+### Example cache schema
+
+Redis does not require fixed columns like SQL, so define a predictable key, value shape, expiration, and invalidation event. These are **cache examples**, not authoritative records. Values should be JSON or typed Redis structures, kept small, and scoped by tenant/region where applicable.
+
+| Redis key pattern | Example value / Redis type | Suggested TTL | Invalidation or safety rule |
+|---|---|---|---|
+| `lock:{tenant}:{name}` | JSON: owner_id, fencing_token, lease_until, epoch | Lease duration; renew before expiry | Consensus store decides ownership; cache is read hint only and never grants lock. |
+| `lock-health:{region}` | JSON: quorum health, current epoch | 1–5 sec | Invalidate immediately on membership/epoch change. |
+| `lock-waiters:{name}` | Redis LIST/stream of waiter IDs | Short lease/queue horizon | Wait queue is advisory; callers must retry acquisition against quorum store. |
+
+Use cache-aside for reads: check Redis, load from the database on a miss, then populate Redis. On writes, commit the source-of-truth change first and invalidate or version the cache afterward. A cache outage should cause a controlled database fallback or a documented degraded response, never a false success.
 
 ## 8. Database indexing and sharding
 

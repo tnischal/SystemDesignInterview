@@ -116,15 +116,41 @@ All mutations accept `Idempotency-Key`, return a stable resource ID, and expose 
 
 ## 5. Database schema design
 
-The database is a map of durable facts, not a place to hide every intermediate decision. Each table below should have a primary key, an ownership key, a version or timestamp, and only the fields needed by this domain. The schema also records state transitions and indexes fields that support real API queries. The important entities are:
+Below is a **sample PostgreSQL schema** for the core durable data. It is intentionally small enough to learn from; production deployments would add tenant-specific partitioning, migrations, retention rules, and operational indexes. The database is the source of truth: Redis or another cache can be rebuilt from it.
 
-- `trips(...)`
-- `drivers(...)`
-- `location_history(...)`
-- `dispatch_events(...)`
+```sql
+CREATE TABLE trips (
+  trip_id UUID PRIMARY KEY,
+  rider_id UUID NOT NULL,
+  driver_id UUID,
+  state TEXT NOT NULL,
+  pickup_lat DOUBLE PRECISION NOT NULL,
+  pickup_lon DOUBLE PRECISION NOT NULL,
+  dropoff_lat DOUBLE PRECISION NOT NULL,
+  dropoff_lon DOUBLE PRECISION NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  version BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX trips_rider_created ON trips (rider_id, created_at DESC);
+CREATE TABLE driver_locations (
+  driver_id UUID PRIMARY KEY,
+  h3_cell TEXT NOT NULL,
+  latitude DOUBLE PRECISION NOT NULL,
+  longitude DOUBLE PRECISION NOT NULL,
+  status TEXT NOT NULL,
+  observed_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX driver_cell_status ON driver_locations (h3_cell, status, observed_at DESC);
+CREATE TABLE trip_events (
+  event_id UUID PRIMARY KEY,
+  trip_id UUID NOT NULL REFERENCES trips(trip_id),
+  state TEXT NOT NULL,
+  fencing_token BIGINT,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
 
-
-Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, append-only event tables, and outbox records. Sensitive values are encrypted or tokenized.
+**How to read it:** a primary key uniquely identifies a row; foreign keys connect related records; `CHECK` and `UNIQUE` constraints protect important rules even if application code has a bug. Store money as integer minor units, timestamps in UTC, and sensitive credentials as references to a secret manager rather than plain text.
 
 ## 6. High-level architecture
 
@@ -172,6 +198,20 @@ Caching is a copy of frequently used data placed closer to the request. It makes
 - Use stale-while-revalidate for tolerant reads and request coalescing for cold misses.
 - Cache TTL and invalidation tokens prevent old-region/config values from surviving a failover.
 - Never cache secrets or authoritative mutable financial, inventory, or identity state.
+
+
+
+### Example cache schema
+
+Redis does not require fixed columns like SQL, so define a predictable key, value shape, expiration, and invalidation event. These are **cache examples**, not authoritative records. Values should be JSON or typed Redis structures, kept small, and scoped by tenant/region where applicable.
+
+| Redis key pattern | Example value / Redis type | Suggested TTL | Invalidation or safety rule |
+|---|---|---|---|
+| `driver:location:{driver_id}` | Redis GEO/HASH: cell, coordinates, status, observed_at | 5–15 sec | Heartbeat refresh; remove stale drivers; dispatch rechecks database/state before assignment. |
+| `nearby:{h3_cell}:{vehicle_type}` | Redis SET of available driver IDs | 2–5 sec | Update from location stream and status changes; stale candidates are filtered during dispatch. |
+| `trip:{trip_id}:summary` | JSON: trip state, driver summary, version | 5–20 sec | Invalidate on every state transition; authoritative transition uses conditional DB update. |
+
+Use cache-aside for reads: check Redis, load from the database on a miss, then populate Redis. On writes, commit the source-of-truth change first and invalidate or version the cache afterward. A cache outage should cause a controlled database fallback or a documented degraded response, never a false success.
 
 ## 8. Database indexing and sharding
 
