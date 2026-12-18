@@ -184,6 +184,20 @@ The core algorithm is a durable state machine keyed by `(tenant, idempotency_key
 
 **Interview warning:** Idempotency is not “ignore every repeated key.” The same key with a different payload must be rejected, and an operation must not be acknowledged complete before its result is durable.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| API middleware | API Gateway + Lambda or ECS | Validate tenant, key, and canonical request hash. |
+| Idempotency store | DynamoDB conditional PutItem + TTL | Unique key claim, state, expiry, and response reference. |
+| Hot key acceleration | ElastiCache for Redis (optional) | Fast replay of frequent/active keys; DynamoDB remains durable authority. |
+| Response payloads | S3 for large immutable bodies | Avoid oversized database records. |
+| Cleanup/ops | DynamoDB TTL + CloudWatch | Expiry cleanup, stuck in-progress alarms, and key collision metrics. |
+
+**Illustrative MVP estimate:** **$100–$750/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** DynamoDB request volume and retention dominate; excludes high-volume response payload storage. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes idempotency records faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

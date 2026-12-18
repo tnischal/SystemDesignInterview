@@ -210,6 +210,21 @@ Clients should ask for changes after a durable sequence, not repeatedly download
 
 **Pros:** Efficient incremental sync and resumability. **Cons:** Deletions need tombstones; concurrent edits need explicit conflict policy. **Use when:** Many devices keep local state synchronized.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| File data | Amazon S3 + multipart upload + KMS | Durable chunk/object storage and resumable transfer. |
+| Metadata API | API Gateway + ECS Fargate | File tree, versions, ACLs, sharing, and sync cursors. |
+| Metadata store | DynamoDB or Aurora PostgreSQL | Choose key-value access or relational folder/ACL queries. |
+| Change fanout | SQS/EventBridge | Notify devices and process change journals asynchronously. |
+| Cache | ElastiCache for Redis | Recent metadata and permission lookups. |
+| Delivery/security | CloudFront + CloudTrail + GuardDuty | Download acceleration, audit, and threat detection. |
+
+**Illustrative MVP estimate:** **$150–$1,500/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Excludes file storage growth, download egress, and malware scanning at very high volume. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes files and folders faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

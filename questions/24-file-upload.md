@@ -203,6 +203,21 @@ A checksum confirms that uploaded bytes match what the client intended.
 
 **Pros:** Detects corruption and wrong/missing chunks. **Cons:** Whole-file hashing can be CPU-heavy; checksums do not prove file safety. **Use when:** Integrity matters for file storage, backups, and media uploads.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Upload API | API Gateway + Lambda | Create upload sessions, enforce quotas, and issue presigned URLs. |
+| Object data | Amazon S3 multipart upload + KMS | Durable parts, checksums, and final objects. |
+| Processing | S3 Event Notifications + SQS + ECS/Lambda | Scan, transcode, or extract metadata asynchronously. |
+| Malware | GuardDuty Malware Protection for S3 (where available) | Managed malware scanning workflow. |
+| Downloads | CloudFront + signed URLs/cookies | Secure global delivery. |
+| Metadata | DynamoDB | Upload state, part records, ownership, and scan status. |
+
+**Illustrative MVP estimate:** **$100–$1,000/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Excludes stored GB-months, internet download egress, GuardDuty scan volume, and large-object transfer. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes large file uploads faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

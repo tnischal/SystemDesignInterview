@@ -195,6 +195,21 @@ The redirect path is read-heavy, so it checks a fast cache before querying the l
 
 **Pros:** Very low latency and fewer database reads. **Cons:** Cache misses and invalidation can cause extra reads or briefly stale links. **Use when:** Reads greatly outnumber writes and cached values can safely be short-lived.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Edge | Route 53 + CloudFront + AWS WAF | DNS, redirect edge caching, and abuse filtering. |
+| API/compute | API Gateway + Lambda | Create/delete link endpoints and lightweight redirect logic. |
+| Link store | DynamoDB on-demand | Fast key lookup by short code; conditional writes enforce unique codes. |
+| Cache | ElastiCache for Redis | Hot code mappings and short-lived owner lists. |
+| Analytics | Kinesis Data Streams or EventBridge + S3/Athena | Asynchronous clicks and inexpensive aggregated reports. |
+| Operations | CloudWatch + X-Ray + KMS | Metrics, traces, encryption, and alarms. |
+
+**Illustrative MVP estimate:** **$80–$450/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Excludes large-scale CloudFront egress and high-volume analytics scans. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes short links faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

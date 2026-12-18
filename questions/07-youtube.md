@@ -205,6 +205,21 @@ HLS/DASH manifests offer several segment qualities. The player chooses quality b
 
 **Pros:** Playback adapts to varied devices and networks, reducing stalls. **Cons:** Quality can oscillate; estimates lag sudden bandwidth changes. **Use when:** Streaming video over variable networks.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Upload/media | S3 multipart upload + KMS | Resumable source video and rendition storage. |
+| Transcode | AWS Elemental MediaConvert + Step Functions | Managed rendition jobs and workflow orchestration. |
+| Delivery | CloudFront + Origin Access Control | Adaptive bitrate segments delivered from edge locations. |
+| API/metadata | API Gateway + ECS Fargate + DynamoDB or Aurora | Video state, ownership, manifests, and metadata. |
+| Search | Amazon OpenSearch Service | Searchable titles, tags, and descriptions. |
+| Events/monitoring | Kinesis Data Streams + CloudWatch | Engagement events, processing metrics, and alarms. |
+
+**Illustrative MVP estimate:** **$400–$3,000/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Excludes video-minute transcoding, large S3 footprint, and especially CloudFront internet egress, which can dominate cost. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes video objects faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

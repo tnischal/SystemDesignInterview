@@ -204,6 +204,21 @@ Consumers may see the same event more than once. An inbox records processed IDs;
 
 **Pros:** Safe event replay and recoverable cross-service business flows. **Cons:** Inbox storage grows; compensations may not undo external reality exactly. **Use when:** At-least-once messaging drives service state changes.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Event bus | Amazon MSK or Kinesis Data Streams | Choose Kafka compatibility (MSK) or managed shard stream (Kinesis). |
+| Reliable publish | Transactional outbox in Aurora/DynamoDB + ECS relay | Bridge business transaction to event publication. |
+| Consumers | ECS Fargate or Lambda | Independent service consumers and projections. |
+| Schema | AWS Glue Schema Registry | Version and validate event contracts. |
+| Retry/replay | SQS DLQ + S3 archive | Quarantine poison messages and support controlled replay. |
+| Observability | CloudWatch + X-Ray | Consumer lag, duplicate handling, and trace correlation. |
+
+**Illustrative MVP estimate:** **$500–$3,000/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** MSK/Kinesis provisioned capacity and event retention dominate; estimate assumes a small event volume. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes domain events faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

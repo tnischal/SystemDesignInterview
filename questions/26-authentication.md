@@ -203,6 +203,21 @@ Access tokens are short-lived so APIs can validate them locally; refresh tokens 
 
 **Pros:** Low-latency local API validation and limited access-token exposure window. **Cons:** Revocation is not instant for self-contained access tokens; refresh-token storage and rotation are sensitive. **Use when:** Web/mobile sessions call multiple APIs.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Identity provider | Amazon Cognito User Pools | Managed sign-up/sign-in, OAuth/OIDC, MFA, and token issuance. |
+| API enforcement | API Gateway Cognito/JWT authorizer or ALB OIDC | Validate identity and scopes at service entry. |
+| Custom auth logic | Lambda triggers (only when needed) | Registration, claims, or policy customization. |
+| Session/risk state | DynamoDB | Refresh-session metadata, revocation, and risk counters. |
+| Signing/secrets | AWS KMS + Secrets Manager | Key protection and provider credentials. |
+| Monitoring | CloudWatch + CloudTrail + WAF | Login anomalies, admin audit, and bot/rate protection. |
+
+**Illustrative MVP estimate:** **$50–$700/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Cognito MAUs, SMS/MFA delivery, WAF, and advanced threat protection are usage-sensitive. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes user sessions and tokens faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

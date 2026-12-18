@@ -198,6 +198,21 @@ A Merkle tree summarizes many events in one root hash.
 
 **Pros:** Efficient proof for large immutable bundles. **Cons:** Bundle construction and proof bookkeeping add complexity. **Use when:** Auditors need efficient integrity proofs for archived logs.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Capture | Amazon Kinesis Data Streams or Amazon Data Firehose | Durable audit ingestion and buffering. |
+| Immutable archive | S3 with Object Lock + KMS | Retention-locked audit evidence. |
+| Query | Athena + Glue Data Catalog | Low-cost investigations over archived data. |
+| Hot search | OpenSearch Service (optional) | Interactive filtered audit investigations; a major cost driver. |
+| Integrity | Lambda + KMS signing | Build/sign time-bucket hash or Merkle-root manifests. |
+| Oversight | CloudTrail + CloudWatch | AWS control-plane audits, pipeline alarms, and monitoring. |
+
+**Illustrative MVP estimate:** **$150–$1,500/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Excludes heavy OpenSearch clusters and long-retention high-volume archive storage. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes audit events faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

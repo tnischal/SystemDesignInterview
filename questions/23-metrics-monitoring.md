@@ -202,6 +202,21 @@ Alerts evaluate a metric over a time window rather than paging on one noisy samp
 
 **Pros:** Reduces false alarms and alert storms. **Cons:** Adds detection delay and requires good missing-data behavior. **Use when:** Metrics are noisy or sampled intermittently.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Cloud metrics | Amazon CloudWatch Metrics and Alarms | AWS resource metrics, alarms, and dashboards. |
+| Prometheus | Amazon Managed Service for Prometheus | PromQL time-series ingestion and querying. |
+| Dashboards | Amazon Managed Grafana | Managed dashboard and alert visualization. |
+| Collectors | ADOT/OpenTelemetry on ECS/EKS | Application traces and custom metrics. |
+| Long-term data | S3 + Timestream or AMP retention | Use suitable storage for long-range metrics. |
+| Notifications | Amazon SNS + EventBridge | Route and deduplicate alert notifications. |
+
+**Illustrative MVP estimate:** **$200–$2,000/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Managed Prometheus ingestion/retention, CloudWatch custom metrics, and cardinality dominate. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes time-series measurements faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

@@ -208,6 +208,22 @@ Do not assign the same driver to multiple trips. A short lease creates a tempora
 
 **Pros:** Handles races and unresponsive drivers. **Cons:** Leases add timers and may expire during network delays; ranking and fairness can conflict. **Use when:** Dispatching scarce resources with near-real-time response.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| API/realtime | API Gateway WebSocket API + AWS WAF | Trip endpoints and driver/rider realtime sessions. |
+| Dispatch | ECS Fargate or EKS | Nearby search, offer selection, trip state, and pricing. |
+| Trip store | Aurora PostgreSQL or DynamoDB | Transactional trip transitions and driver availability records. |
+| Geo/presence | ElastiCache for Redis + geospatial cells | Fast short-lived driver location lookup. |
+| Location stream | Kinesis Data Streams | Ingest and process frequent location updates. |
+| Maps | Amazon Location Service | Maps, routes, geocoding, and ETA building blocks. |
+| Observability | CloudWatch + X-Ray | Latency, stale location, dispatch success, and alarms. |
+
+**Illustrative MVP estimate:** **$500–$3,000/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Excludes Amazon Location Service/map usage, cellular data, SMS, and high-rate location ingestion. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes ride requests and driver locations faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

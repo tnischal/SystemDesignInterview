@@ -193,6 +193,20 @@ A coordinator can reserve blocks of numbers for workers rather than allocate eac
 
 **Pros:** Low coordination overhead per ID and simple uniqueness reasoning. **Cons:** Gaps are normal; allocator and lease recovery need care. **Use when:** Sequential IDs are desired and gaps are acceptable.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| API | API Gateway + Lambda | Simple ID and batch endpoints. |
+| Generator | Lambda or ECS Fargate | Snowflake-style worker generation or range-based allocation. |
+| Worker/range state | DynamoDB conditional writes | Atomically reserve ranges and track worker generations. |
+| Events | EventBridge or SQS | Optional asynchronous audit and usage events. |
+| Operations | CloudWatch + KMS | Clock/sequence alarms, audit, and encryption. |
+
+**Illustrative MVP estimate:** **$50–$350/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** A centrally allocated ID range store is low-cost; multi-region coordination and extreme throughput raise cost. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes globally unique IDs faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

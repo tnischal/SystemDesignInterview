@@ -201,6 +201,21 @@ An offset records the next message a consumer group should read. Committing it t
 
 **Pros:** Simple recovery and replay. **Cons:** Duplicate processing is expected; exactly-once requires transactional coordination with the output store. **Use when:** Durable event processing must recover from worker crashes.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Broker cluster | Amazon MSK Provisioned or MSK Serverless | Partitioned replicated message log. |
+| Producer/consumer | ECS Fargate or EKS | Client libraries, consumer groups, and admin APIs. |
+| Schema | AWS Glue Schema Registry | Versioned event schemas and compatibility checks. |
+| Archive | S3 + MSK Connect (optional) | Longer retention and replay archive. |
+| Monitoring | CloudWatch + Prometheus/Grafana | Broker throughput, lag, ISR, and consumer health. |
+| Alternative | Kinesis Data Streams | Use when managed shard-based streaming is a better fit than Kafka APIs. |
+
+**Illustrative MVP estimate:** **$600–$3,500/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Amazon MSK broker-hours and storage dominate; estimate assumes a small multi-AZ cluster. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes durable messages faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

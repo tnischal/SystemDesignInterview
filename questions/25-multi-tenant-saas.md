@@ -207,6 +207,21 @@ A tenant quota limits sustained usage but can allow short bursts.
 
 **Pros:** Predictable fairness and burst control. **Cons:** Cross-region counters may drift; per-tenant state can be large. **Use when:** Protecting shared services and enforcing subscription plans.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Identity/API | Amazon Cognito + API Gateway or ALB | Tenant-aware authentication and API entry. |
+| Services | ECS Fargate or EKS | Application services with tenant context. |
+| Data | Aurora PostgreSQL or DynamoDB | Shared tenant-keyed tables or dedicated data tiers. |
+| Cache/quota | ElastiCache for Redis + DynamoDB | Fast policy/quota checks and versioned tenant configuration. |
+| Async | SQS/EventBridge | Usage metering, notifications, and background tasks. |
+| Security/ops | KMS + Secrets Manager + CloudWatch | Tenant key boundaries, credential rotation, and monitoring. |
+
+**Illustrative MVP estimate:** **$300–$2,000/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Dedicated tenant databases, data residency, and tenant-specific keys can raise cost substantially. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes tenant resources faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

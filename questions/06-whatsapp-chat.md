@@ -201,6 +201,22 @@ Online recipients should receive messages immediately, while disconnected recipi
 
 **Pros:** Online delivery is fast and offline delivery is reliable. **Cons:** Groups with many members produce high write fanout; presence is approximate. **Use when:** A messaging system supports multiple devices and intermittent connectivity.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Realtime edge | API Gateway WebSocket API + AWS WAF | Authenticated persistent client connections and route handling. |
+| Chat services | ECS Fargate or EKS | Conversation membership, ordering, fanout, and receipts. |
+| Messages | DynamoDB | Partitioned conversation history and offline cursors. |
+| Presence/cache | ElastiCache for Redis | Short-lived device presence and recent conversation state. |
+| Fanout | Amazon MSK or SNS/SQS | Durable message events and offline delivery workers. |
+| Media | S3 + CloudFront + KMS | Encrypted objects and edge delivery for attachments. |
+| Push/observability | Amazon SNS + CloudWatch | Device push notifications, metrics, and traces. |
+
+**Illustrative MVP estimate:** **$300–$2,000/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Excludes substantial WebSocket connection-hours, message volume, media storage/egress, and push-provider charges. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes chat messages faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

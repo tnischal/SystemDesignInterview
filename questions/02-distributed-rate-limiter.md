@@ -223,6 +223,20 @@ Requests enter a queue that drains at a steady configured rate. An overflowing q
 
 **How to choose:** Token bucket is a strong default for burst-tolerant APIs; sliding-window counter is good for smoother quotas; leaky bucket protects downstream systems with a steady work rate; fixed window is the cheapest approximation; sliding log is for precise low-volume limits. Distributed implementations need atomic updates (for example Redis scripts), a defined clock source, and an explicit fail-open/fail-closed policy.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Gateway | API Gateway or ALB + AWS WAF | Apply edge protections and pass identity/rule context. |
+| Limiter | ECS Fargate or Lambda | Run the rate decision logic close to the gateway. |
+| Atomic counters | ElastiCache for Redis | Lua scripts/atomic operations for token or window state. |
+| Rule store | DynamoDB | Store versioned policies and administrative changes. |
+| Events | CloudWatch + Kinesis Data Streams (optional) | Measure decisions and export high-volume limit events. |
+
+**Illustrative MVP estimate:** **$150–$850/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Redis node size and request volume dominate; excludes very high cross-region traffic. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes quota decisions faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

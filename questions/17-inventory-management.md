@@ -205,6 +205,21 @@ A reservation is temporary until payment or fulfillment succeeds.
 
 **Pros:** Prevents abandoned carts from holding stock forever. **Cons:** Sweeper lag means stock is briefly unavailable; idempotency is needed on release. **Use when:** Checkout spans user interaction or payment processing.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Inventory API | ECS Fargate + ALB or API Gateway | Reservation, release, and adjustment endpoints. |
+| Transactional stock | Aurora PostgreSQL Multi-AZ | Conditional updates and auditable stock ledger. |
+| Alternative key store | DynamoDB conditional writes | High-throughput SKU/location counters when access is key-based. |
+| Events | Amazon SQS/EventBridge | Stock change notifications, reservation expiry, and reconciliation. |
+| Display cache | ElastiCache for Redis | Short-lived approximate availability, never final allocation. |
+| Monitoring | CloudWatch | Oversell attempts, hot SKU contention, and reservation leaks. |
+
+**Illustrative MVP estimate:** **$250–$1,500/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Excludes warehouse integration, inventory ingest volume, and multi-region write complexity. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes stock and reservations faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

@@ -209,6 +209,22 @@ A checkpoint saves both operator state and source offsets so a failed processor 
 
 **Pros:** Recovery without losing all stream progress; supports exactly-once state semantics with compatible sinks. **Cons:** Checkpoints cost storage/network and slow recovery if too frequent or large. **Use when:** Continuous aggregates must survive worker or node failures.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Ingestion | Amazon Kinesis Data Streams or Amazon MSK | Durable partitioned event stream. |
+| Processing | Amazon Managed Service for Apache Flink | Event-time windows, stateful aggregation, and checkpoints. |
+| Raw archive | Amazon Data Firehose + S3 | Store replayable raw events in low-cost object storage. |
+| Catalog/query | AWS Glue Data Catalog + Athena | Explore raw and aggregated data. |
+| Warehouse | Amazon Redshift Serverless (optional) | Interactive analytics over curated aggregates. |
+| Dashboards | Amazon QuickSight or Managed Grafana | Business and operational visualizations. |
+| Monitoring | CloudWatch | Stream lag, late data, checkpoint failures, and throughput. |
+
+**Illustrative MVP estimate:** **$500–$5,000/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Managed Flink capacity, Kinesis throughput/retention, Redshift queries, and event volume dominate. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes streaming events faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:

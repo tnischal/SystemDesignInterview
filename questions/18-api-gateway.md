@@ -202,6 +202,21 @@ A circuit breaker temporarily stops calls to a failing backend so the gateway do
 
 **Pros:** Protects backend capacity and reduces cascading failures. **Cons:** Thresholds can trip too early or recover slowly; it does not fix the dependency. **Use when:** Gateway calls remote services with latency or failure risk.
 
+## AWS service mapping and illustrative monthly cost
+
+The AWS services below are implementation options for the design, not requirements; equivalent services or self-managed components may be preferable. Keep the same correctness boundaries: a cache is not the source of truth, and durable writes/events must complete before acknowledging operations.
+
+| Layer | AWS option | How it fits |
+|---|---|---|
+| Managed API front door | Amazon API Gateway (HTTP or REST API) | Managed routing, auth integration, throttling, and request validation. |
+| Edge protection | CloudFront + AWS WAF + Shield | Caching and protection for public routes. |
+| Backends | Lambda or ECS Fargate behind ALB/NLB | Choose serverless for bursty short calls, containers for steady/custom workloads. |
+| Identity | Amazon Cognito or IAM/JWT authorizers | User/client identity and route authorization. |
+| Config/secrets | AppConfig + Secrets Manager | Safe policy rollout and secret rotation. |
+| Observability | CloudWatch + X-Ray | Request metrics, access logs, and end-to-end traces. |
+
+**Illustrative MVP estimate:** **$100–$900/month** for a small, low-volume, single-region pilot (roughly two AZs where applicable, on-demand resources running 730 hours/month, and about 1–10 million lightweight API requests/month). This is a planning range, not a quote, and is separate from the large-scale DAU/QPS estimates above. **Excluded or especially variable:** Request volume, WAF rules, private integrations, and data transfer change the estimate. Prices vary by region, date, service tier, retention, requests, data transfer, and commitment discounts. Recalculate with the [AWS Pricing Calculator](https://calculator.aws/) using expected request count, storage, retention, and outbound GB before deployment.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes gateway policies and routes faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
