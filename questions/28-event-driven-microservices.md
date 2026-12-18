@@ -129,7 +129,7 @@ Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, ap
 
 ## 6. High-level architecture
 
-Think of the architecture as a pipeline. Requests enter through a regional edge and load balancers, then pass through stateless application services. Durable state is divided into partitioned databases, an event bus for asynchronous work, and object storage for large or inexpensive data. This keeps the most important services independent: if analytics or a downstream provider slows down, the core request path can continue or degrade safely.
+The numbered flow below describes the complete request path. Read it from left to right for the first request, then follow the event or worker steps for later asynchronous work.
 
 ```text
 Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
@@ -144,6 +144,20 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 ```
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
+
+### Step-by-step data flow
+
+1. **Command.** A microservice applies a business command in its local database.
+2. **Outbox.** The same transaction inserts a domain event into an outbox table.
+3. **Relay.** A dispatcher reads unpublished outbox rows and sends them to Kafka.
+4. **Transport.** Topics partition events by stable entity/tenant key and preserve order.
+5. **Schema.** The registry verifies compatibility before consumers receive payloads.
+6. **Consume.** Each microservice processes events with an immutable event ID.
+7. **React.** The consumer updates its local model or starts a compensation/saga step.
+8. **Recover.** DLQ/replay tools retry poison events without bypassing idempotency.
+
+This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
+
 
 ## 7. Caching strategy
 

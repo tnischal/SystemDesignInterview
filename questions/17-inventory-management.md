@@ -127,7 +127,7 @@ Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, ap
 
 ## 6. High-level architecture
 
-Think of the architecture as a pipeline. Requests enter through a regional edge and load balancers, then pass through stateless application services. Durable state is divided into partitioned databases, an event bus for asynchronous work, and object storage for large or inexpensive data. This keeps the most important services independent: if analytics or a downstream provider slows down, the core request path can continue or degrade safely.
+The numbered flow below describes the complete request path. Read it from left to right for the first request, then follow the event or worker steps for later asynchronous work.
 
 ```text
 Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
@@ -142,6 +142,20 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 ```
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
+
+### Step-by-step data flow
+
+1. **Request.** Checkout sends SKU, warehouse, quantity, and idempotency data.
+2. **Validate.** The service checks SKU, location, policy, and existing reservation.
+3. **CAS.** A conditional SQL update decrements available and increments reserved atomically.
+4. **Persist.** The reservation and immutable inventory ledger commit together.
+5. **Publish.** An inventory event is added to the outbox and relayed to Kafka.
+6. **Hold.** Stock remains reserved until payment/fulfillment succeeds or time expires.
+7. **Release.** Cancellation or timeout returns stock with a compensating ledger entry.
+8. **Reconcile.** Warehouse and supplier feeds compare actual stock and correct discrepancies.
+
+This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
+
 
 ## 7. Caching strategy
 

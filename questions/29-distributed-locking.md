@@ -127,7 +127,7 @@ Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, ap
 
 ## 6. High-level architecture
 
-Think of the architecture as a pipeline. Requests enter through a regional edge and load balancers, then pass through stateless application services. Durable state is divided into partitioned databases, an event bus for asynchronous work, and object storage for large or inexpensive data. This keeps the most important services independent: if analytics or a downstream provider slows down, the core request path can continue or degrade safely.
+The numbered flow below describes the complete request path. Read it from left to right for the first request, then follow the event or worker steps for later asynchronous work.
 
 ```text
 Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
@@ -142,6 +142,20 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 ```
 
 **Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
+
+### Step-by-step data flow
+
+1. **Request.** A worker asks for a named lock and optional lease duration.
+2. **Authenticate.** The service validates tenant, lock namespace, and workload identity.
+3. **Quorum.** A consensus-backed store atomically checks owner and expiration.
+4. **Grant.** The service returns owner identity and a monotonically increasing fencing token.
+5. **Renew.** The owner sends heartbeats and receives only a valid unexpired extension.
+6. **Use.** Protected work verifies or includes the fencing token at the resource boundary.
+7. **Release.** The owner removes the lease if it still owns the current epoch.
+8. **Fence.** Expired owners cannot make changes even if a slow process resumes.
+
+This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
+
 
 ## 7. Caching strategy
 
