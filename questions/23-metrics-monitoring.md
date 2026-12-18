@@ -28,11 +28,11 @@
 | Average read QPS | 3472222 |
 | Average write QPS | 6944444 |
 | Peak combined QPS | 83333333 (about 8x average) |
-| Average record size | 0.128 MB |
-| Daily storage growth | 76800000.00 TB |
-| Yearly storage growth | 28032000000.00 TB |
-| Five-year storage requirement | 140160000000.00 TB |
-| Replication storage overhead | 230400000.00 TB/day at factor 3 |
+| Average record size | 128 KB |
+| Daily storage growth | 76800.00 TB |
+| Yearly storage growth | 28032000.00 TB |
+| Five-year storage requirement | 140160000.00 TB |
+| Replication storage overhead | 230400.00 TB/day at factor 3 |
 | Average ingress bandwidth | 7111111.1 Mbps |
 | Average egress bandwidth | 3555555.6 Mbps |
 | Cache working set | 19200 GB |
@@ -75,12 +75,12 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
           cache replicas   stream jobs  analytics/WORM
 ```
 
-**Core design:** {arch}. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
+**Core design:** a regional, stateless request and worker plane backed by partitioned stores, an event bus, and object storage. At least three AZs exist per region. Services are stateless; databases, logs, and object storage own durable state.
 
 ## 7. Caching strategy
 
-- {cache}
-- Target cache hit ratio: **{int(hit*100)}%**.
+- Cache hot resources and configuration in a regional Redis/edge layer; use TTL, schema/version keys, request coalescing, and stale-while-revalidate where reads tolerate it
+- Target cache hit ratio: **95%**.
 - Cache keys include tenant, region, resource, and schema version.
 - Use stale-while-revalidate for tolerant reads and request coalescing for cold misses.
 - Cache TTL and invalidation tokens prevent old-region/config values from surviving a failover.
@@ -88,7 +88,7 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 8. Database indexing and sharding
 
-- {idx}
+- Partition by the dominant stable key, add composite indexes for API query shapes and keyset pagination, and keep hot range/key lookups out of cross-shard joins
 - Use composite indexes that match complete query predicates and keyset pagination.
 - Replica lag is bounded for reads; critical reads use primary or require confirmed lag.
 - Avoid cross-shard joins in request paths; use denormalized views or stream-built materialized reads.
@@ -110,7 +110,7 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 11. Concurrency and consistency
 
-- {consistency}
+- Strong consistency protects mutations and resource invariants; fan-out, analytics, and provider outcomes remain asynchronous and reconciled
 - Mutations use compare-and-set or conditional writes with monotonically increasing versions.
 - Stable resource and event IDs make retries replay-safe.
 - Cross-region operations define an explicit consistency mode and read-after-write boundary.
@@ -118,7 +118,7 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 12. Failure handling and retries
 
-- {failure}
+- Retry transient failures with exponential backoff and full jitter, fence stale workers/leaders, send poison messages to a DLQ, and replay from durable state
 - Retry only transient failures with exponential backoff, full jitter, and bounded attempts.
 - Circuit breakers and bulkheads isolate provider/dependency failures; queues use DLQ and replay.
 - Durable writes come before acknowledgments. A multi-region failover runbook fences old leaders.
@@ -140,7 +140,7 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 15. Security considerations
 
-- {security}
+- Authenticate every service and user, authorize at tenant/resource scope, encrypt in transit and at rest, rotate secrets, and retain security audits
 - Least-privilege IAM/workload identity, network segmentation, short-lived credentials, and mTLS.
 - TLS in transit and encryption at rest; separate keys for regions or enterprise tenants when needed.
 - DDoS, abuse, privacy, retention, secret rotation, and audit access reviews are part of operations.
@@ -148,7 +148,7 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 16. Bottlenecks and trade-offs
 
-- {bottleneck}
+- The dominant risks are hot partitions, stale caches, event/provider retries, regional failover, and cross-shard fan-out
 - Strict consistency improves correctness but raises latency and reduces partition tolerance; document exact boundaries.
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
