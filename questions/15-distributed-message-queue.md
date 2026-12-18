@@ -169,17 +169,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Produce.** A producer sends a record with topic, key, value, and optional headers.
-2. **Route.** The broker maps the key to a partition and appends it to the leader log.
-3. **Replicate.** In-sync replicas copy the record and confirm the acknowledgement level.
-4. **Commit.** The partition leader advances high water mark and makes records visible.
-5. **Fetch.** Consumers poll partitions at their current offsets.
-6. **Process.** Consumer code performs work and either succeeds or detects a transient failure.
-7. **Commit offset.** The consumer group commits only the last safely processed offset.
-8. **Replay.** Retention or the DLQ/replay tools can reprocess older events.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Produce.** A producer sends a record with topic, key, value, and optional headers. **Typical time:** 1–5 ms producer request ingress.
+2. **Route.** The broker maps the key to a partition and appends it to the leader log. **Typical time:** <1 ms key-to-partition calculation.
+3. **Replicate.** In-sync replicas copy the record and confirm the acknowledgement level. **Typical time:** 2–20 ms leader append and local fsync/batch.
+4. **Commit.** The partition leader advances high water mark and makes records visible. **Typical time:** 2–20 ms replica acknowledgement; depends on quorum/acks.
+5. **Fetch.** Consumers poll partitions at their current offsets. **Typical time:** 1–10 ms consumer poll response.
+6. **Process.** Consumer code performs work and either succeeds or detects a transient failure. **Typical time:** Application-specific; typically 1 ms to seconds per record.
+7. **Commit offset.** The consumer group commits only the last safely processed offset. **Typical time:** 2–20 ms offset commit; batch commits amortize cost.
+8. **Replay.** Retention or the DLQ/replay tools can reprocess older events. **Typical time:** Replay is throughput-dependent; seconds to hours for backlog, not per-record latency.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

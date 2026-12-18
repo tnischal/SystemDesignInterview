@@ -161,17 +161,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Request.** A worker asks for a named lock and optional lease duration.
-2. **Authenticate.** The service validates tenant, lock namespace, and workload identity.
-3. **Quorum.** A consensus-backed store atomically checks owner and expiration.
-4. **Grant.** The service returns owner identity and a monotonically increasing fencing token.
-5. **Renew.** The owner sends heartbeats and receives only a valid unexpired extension.
-6. **Use.** Protected work verifies or includes the fencing token at the resource boundary.
-7. **Release.** The owner removes the lease if it still owns the current epoch.
-8. **Fence.** Expired owners cannot make changes even if a slow process resumes.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Request.** A worker asks for a named lock and optional lease duration. **Typical time:** 1–10 ms lock API ingress.
+2. **Authenticate.** The service validates tenant, lock namespace, and workload identity. **Typical time:** 1–5 ms auth/namespace validation.
+3. **Quorum.** A consensus-backed store atomically checks owner and expiration. **Typical time:** 5–30 ms quorum round trip in one region; cross-region quorum can be 30–150 ms.
+4. **Grant.** The service returns owner identity and a monotonically increasing fencing token. **Typical time:** 5–30 ms lease grant response.
+5. **Renew.** The owner sends heartbeats and receives only a valid unexpired extension. **Typical time:** 5–30 ms renew operation, normally well before lease expiry.
+6. **Use.** Protected work verifies or includes the fencing token at the resource boundary. **Typical time:** Protected work duration is application-specific; token validation adds 1–10 ms.
+7. **Release.** The owner removes the lease if it still owns the current epoch. **Typical time:** 5–30 ms release transaction.
+8. **Fence.** Expired owners cannot make changes even if a slow process resumes. **Typical time:** 5–30 ms stale-owner rejection; quorum recovery can take seconds.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

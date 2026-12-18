@@ -170,17 +170,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Collect.** Exporters or SDKs read CPU, application, and business metrics.
-2. **Send.** A gateway validates tenant, metric name, labels, and sample timestamp.
-3. **Partition.** Samples enter the stream by tenant and label-series hash.
-4. **Ingest.** TSDB shards append samples to write-ahead logs and time blocks.
-5. **Downsample.** Old blocks are compacted, aggregated, and moved to cheaper tiers.
-6. **Query.** A query fan-out reads relevant series and combines windows.
-7. **Alert.** The ruler evaluates rule expressions and sends only new incidents.
-8. **Notify.** Alert manager routes deduplicated notifications and tracks resolution.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Collect.** Exporters or SDKs read CPU, application, and business metrics. **Typical time:** 1–10 ms local metric collection/export.
+2. **Send.** A gateway validates tenant, metric name, labels, and sample timestamp. **Typical time:** 2–20 ms gateway validation and write.
+3. **Partition.** Samples enter the stream by tenant and label-series hash. **Typical time:** 2–20 ms broker append/ack.
+4. **Ingest.** TSDB shards append samples to write-ahead logs and time blocks. **Typical time:** 5–100 ms WAL/block ingestion per batch.
+5. **Downsample.** Old blocks are compacted, aggregated, and moved to cheaper tiers. **Typical time:** 1–60 min background compaction/downsampling jobs.
+6. **Query.** A query fan-out reads relevant series and combines windows. **Typical time:** 20–500 ms common dashboard query; complex queries may take seconds.
+7. **Alert.** The ruler evaluates rule expressions and sends only new incidents. **Typical time:** 1–10 sec alert evaluation interval plus query time.
+8. **Notify.** Alert manager routes deduplicated notifications and tracks resolution. **Typical time:** 1–10 sec notification routing; external paging provider adds variable delay.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

@@ -171,17 +171,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Initialize.** The client creates an upload record and receives an object key/upload ID.
-2. **Authorize.** The API issues presigned URL capabilities limited by object and size.
-3. **Upload.** The client sends parts directly to object storage and receives ETags.
-4. **Record.** Each successful part is committed in the multipart/upload state.
-5. **Complete.** The client asks the API to combine parts and verify size/checksum.
-6. **Validate.** Object storage creates the final file and malware/content workers scan it.
-7. **Publish.** A metadata commit changes state to READY and emits a file-ready event.
-8. **Download.** Authorized clients receive scoped, short-lived download URLs.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Initialize.** The client creates an upload record and receives an object key/upload ID. **Typical time:** 5–20 ms upload-init API.
+2. **Authorize.** The API issues presigned URL capabilities limited by object and size. **Typical time:** 1–10 ms authorization and quota checks.
+3. **Upload.** The client sends parts directly to object storage and receives ETags. **Typical time:** Part transfer depends on network; control/ack typically 10–100 ms after each part.
+4. **Record.** Each successful part is committed in the multipart/upload state. **Typical time:** 2–15 ms part metadata commit.
+5. **Complete.** The client asks the API to combine parts and verify size/checksum. **Typical time:** 5–30 ms multipart completion request; object-store assembly can add 10–500 ms.
+6. **Validate.** Object storage creates the final file and malware/content workers scan it. **Typical time:** 1–30 sec antivirus/content scan; large media can take minutes.
+7. **Publish.** A metadata commit changes state to READY and emits a file-ready event. **Typical time:** 5–30 ms READY metadata commit.
+8. **Download.** Authorized clients receive scoped, short-lived download URLs. **Typical time:** 1–10 ms signed URL creation; download time is client/network-dependent.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

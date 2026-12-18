@@ -166,17 +166,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Capture.** A source records actor, action, resource, result, tenant, and timestamp.
-2. **Send.** The source submits the event over a durable batch or streaming API.
-3. **Validate.** The audit pipeline checks schema, authorization, ordering, and required fields.
-4. **Partition.** Events are partitioned by tenant and appended to the Kafka log.
-5. **Search index.** The hot pipeline adds searchable indexes for policy and investigation.
-6. **Archive.** WORM/object storage keeps signed bundles and retention metadata.
-7. **Verify.** Hash chains or Merkle roots detect missing or changed records.
-8. **Export.** Authorized users receive time-bounded encrypted exports under retention policy.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Capture.** A source records actor, action, resource, result, tenant, and timestamp. **Typical time:** 1–10 ms event creation at source.
+2. **Send.** The source submits the event over a durable batch or streaming API. **Typical time:** 2–20 ms durable batch/API acceptance.
+3. **Validate.** The audit pipeline checks schema, authorization, ordering, and required fields. **Typical time:** 1–10 ms schema/required-field validation.
+4. **Partition.** Events are partitioned by tenant and appended to the Kafka log. **Typical time:** 2–20 ms Kafka append/ack.
+5. **Search index.** The hot pipeline adds searchable indexes for policy and investigation. **Typical time:** 10–500 ms indexing/enrichment per batch.
+6. **Archive.** WORM/object storage keeps signed bundles and retention metadata. **Typical time:** 10–100 ms object archive write per batch; cold archive can take longer.
+7. **Verify.** Hash chains or Merkle roots detect missing or changed records. **Typical time:** 1–10 ms hash verification per event/batch; external audit verification may be offline.
+8. **Export.** Authorized users receive time-bounded encrypted exports under retention policy. **Typical time:** Seconds to minutes for export preparation; authorization is checked before download.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

@@ -174,17 +174,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Initiate.** The merchant or client sends a payment with an idempotency key.
-2. **Validate.** The API checks amount, currency, token, fraud/risk policy, and key scope.
-3. **Ledger.** The payment service starts a database transaction and records pending state plus ledger intent.
-4. **Outbox.** The same transaction writes an outbox event before acknowledging the request.
-5. **Provider.** A worker relays the payment to the PSP/acquirer and records provider references.
-6. **Reconcile.** Callbacks, polling, and settlement files reconcile uncertain provider outcomes.
-7. **Finalize.** A capture/refund state transition updates the ledger and emits domain events.
-8. **Report.** A daily reconciliation job detects differences and routes failures to review.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Initiate.** The merchant or client sends a payment with an idempotency key. **Typical time:** 5–20 ms API ingress.
+2. **Validate.** The API checks amount, currency, token, fraud/risk policy, and key scope. **Typical time:** 5–30 ms validation/risk checks; external fraud provider may add 20–200 ms.
+3. **Ledger.** The payment service starts a database transaction and records pending state plus ledger intent. **Typical time:** 5–30 ms local payment and ledger transaction.
+4. **Outbox.** The same transaction writes an outbox event before acknowledging the request. **Typical time:** 2–10 ms outbox insert included in transaction; broker relay often 5–50 ms async.
+5. **Provider.** A worker relays the payment to the PSP/acquirer and records provider references. **Typical time:** 100–2000 ms PSP authorization call; timeout policy may be several seconds.
+6. **Reconcile.** Callbacks, polling, and settlement files reconcile uncertain provider outcomes. **Typical time:** 1–60 min for callback/settlement reconciliation; asynchronous.
+7. **Finalize.** A capture/refund state transition updates the ledger and emits domain events. **Typical time:** 5–30 ms final local state/ledger transaction after provider result.
+8. **Report.** A daily reconciliation job detects differences and routes failures to review. **Typical time:** Minutes to hours for batch reconciliation; not part of payment API latency.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

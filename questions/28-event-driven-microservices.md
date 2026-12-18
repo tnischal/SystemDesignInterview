@@ -172,17 +172,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Command.** A microservice applies a business command in its local database.
-2. **Outbox.** The same transaction inserts a domain event into an outbox table.
-3. **Relay.** A dispatcher reads unpublished outbox rows and sends them to Kafka.
-4. **Transport.** Topics partition events by stable entity/tenant key and preserve order.
-5. **Schema.** The registry verifies compatibility before consumers receive payloads.
-6. **Consume.** Each microservice processes events with an immutable event ID.
-7. **React.** The consumer updates its local model or starts a compensation/saga step.
-8. **Recover.** DLQ/replay tools retry poison events without bypassing idempotency.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Command.** A microservice applies a business command in its local database. **Typical time:** 5–30 ms command handler and local state update.
+2. **Outbox.** The same transaction inserts a domain event into an outbox table. **Typical time:** 1–10 ms outbox insert in same transaction.
+3. **Relay.** A dispatcher reads unpublished outbox rows and sends them to Kafka. **Typical time:** 2–20 ms relay publish/ack; asynchronous polling may add 10 ms–seconds.
+4. **Transport.** Topics partition events by stable entity/tenant key and preserve order. **Typical time:** 2–20 ms broker replication/dispatch.
+5. **Schema.** The registry verifies compatibility before consumers receive payloads. **Typical time:** 1–10 ms local schema-cache validation; registry miss 5–30 ms.
+6. **Consume.** Each microservice processes events with an immutable event ID. **Typical time:** Application-specific: 1 ms to seconds per event.
+7. **React.** The consumer updates its local model or starts a compensation/saga step. **Typical time:** 5–30 ms consumer transaction plus inbox insert.
+8. **Recover.** DLQ/replay tools retry poison events without bypassing idempotency. **Typical time:** Replay time depends on backlog; seconds to hours, bounded by consumer throughput.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

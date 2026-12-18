@@ -169,17 +169,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Schedule.** A seed or priority service adds URLs to the frontier.
-2. **Partition.** The frontier assigns a URL to a host-aware queue.
-3. **Deduplicate.** A Bloom filter quickly rejects likely duplicates; durable storage confirms unseen URLs.
-4. **Lease.** A worker obtains a lease and respects robots.txt, delay, and host concurrency.
-5. **Fetch.** The worker performs DNS/TLS/HTTP validation and downloads safe content.
-6. **Parse.** The parser extracts text, metadata, status, and outgoing links.
-7. **Store.** Fetched content and document metadata are saved to object/search storage.
-8. **Requeue.** New URLs are prioritized and stale pages receive a future refresh time.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Schedule.** A seed or priority service adds URLs to the frontier. **Typical time:** 1–10 ms scheduler acceptance.
+2. **Partition.** The frontier assigns a URL to a host-aware queue. **Typical time:** 1–5 ms host queue partitioning.
+3. **Deduplicate.** A Bloom filter quickly rejects likely duplicates; durable storage confirms unseen URLs. **Typical time:** <1 ms Bloom check; 1–10 ms durable dedupe lookup on possible match.
+4. **Lease.** A worker obtains a lease and respects robots.txt, delay, and host concurrency. **Typical time:** 1–10 ms lease claim; robots retrieval/cache miss can take 20–200 ms.
+5. **Fetch.** The worker performs DNS/TLS/HTTP validation and downloads safe content. **Typical time:** 100–2000 ms DNS/TLS/HTTP fetch; remote server dominates.
+6. **Parse.** The parser extracts text, metadata, status, and outgoing links. **Typical time:** 10–500 ms parsing depending on page size.
+7. **Store.** Fetched content and document metadata are saved to object/search storage. **Typical time:** 10–100 ms metadata write; body object upload depends on size/network.
+8. **Requeue.** New URLs are prioritized and stale pages receive a future refresh time. **Typical time:** 1–20 ms frontier enqueue; next eligible fetch may be seconds to days.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

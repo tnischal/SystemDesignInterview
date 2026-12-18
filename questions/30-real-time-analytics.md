@@ -177,17 +177,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Generate.** SDK/collector code emits events with tenant, name, properties, and event time.
-2. **Ingest.** An edge batch API validates and publishes events to Kafka.
-3. **Schema.** The stream parses fields and sends malformed events to DLQ.
-4. **Window.** Flink/Kafka Streams groups events using watermarks and allowed lateness.
-5. **Aggregate.** Stateful operators update counts, sums, dimensions, and anomaly windows.
-6. **Checkpoint.** The processor durably saves state offsets for exactly-once recovery.
-7. **Serve.** Dashboard APIs read recent/complete metric windows and query rollups.
-8. **Archive.** A sink writes raw/aggregated results to warehouse/object storage.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Generate.** SDK/collector code emits events with tenant, name, properties, and event time. **Typical time:** 1–10 ms SDK event construction.
+2. **Ingest.** An edge batch API validates and publishes events to Kafka. **Typical time:** 5–30 ms batch ingest validation/ack.
+3. **Schema.** The stream parses fields and sends malformed events to DLQ. **Typical time:** 1–20 ms schema validation; invalid records route asynchronously.
+4. **Window.** Flink/Kafka Streams groups events using watermarks and allowed lateness. **Typical time:** 10 ms–seconds window accumulation; output waits for watermark.
+5. **Aggregate.** Stateful operators update counts, sums, dimensions, and anomaly windows. **Typical time:** 1–100 ms aggregation update per micro-batch/window.
+6. **Checkpoint.** The processor durably saves state offsets for exactly-once recovery. **Typical time:** 10–500 ms checkpoint depending on state size.
+7. **Serve.** Dashboard APIs read recent/complete metric windows and query rollups. **Typical time:** 20–500 ms recent dashboard query; large scans may take seconds.
+8. **Archive.** A sink writes raw/aggregated results to warehouse/object storage. **Typical time:** 1–60 min batch/archive sink cadence; not live request latency.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

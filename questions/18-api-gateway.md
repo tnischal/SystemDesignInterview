@@ -170,17 +170,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Receive.** The edge receives HTTP/gRPC traffic and terminates TLS.
-2. **Authenticate.** The gateway validates tokens, clients, certificates, or API keys.
-3. **Authorize.** Policy and route configuration determine tenant and operation permissions.
-4. **Route.** Host, path, method, weight, and priority select an upstream service.
-5. **Protect.** Timeout, retry, circuit-breaker, quota, and WAF policies are applied.
-6. **Forward.** The gateway sends the request with trace and tenant context.
-7. **Observe.** Status, latency, errors, and quota usage are recorded.
-8. **Respond.** It returns the backend response or a controlled degraded/error response.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Receive.** The edge receives HTTP/gRPC traffic and terminates TLS. **Typical time:** 1–10 ms edge/TLS termination.
+2. **Authenticate.** The gateway validates tokens, clients, certificates, or API keys. **Typical time:** 1–5 ms token/signature validation on cache hit; key fetch adds 5–30 ms.
+3. **Authorize.** Policy and route configuration determine tenant and operation permissions. **Typical time:** <1 ms local policy lookup; remote control-plane miss adds 5–20 ms.
+4. **Route.** Host, path, method, weight, and priority select an upstream service. **Typical time:** <1 ms route match.
+5. **Protect.** Timeout, retry, circuit-breaker, quota, and WAF policies are applied. **Typical time:** 1–5 ms quota/circuit-breaker checks.
+6. **Forward.** The gateway sends the request with trace and tenant context. **Typical time:** 1–10 ms proxy hop, excluding backend processing.
+7. **Observe.** Status, latency, errors, and quota usage are recorded. **Typical time:** 1–5 ms async metric/log enqueue.
+8. **Respond.** It returns the backend response or a controlled degraded/error response. **Typical time:** Backend response time plus 1–10 ms gateway processing; timeout is route-specific.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

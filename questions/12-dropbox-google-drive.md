@@ -178,17 +178,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Start.** A desktop or web client creates a file, folder, or upload session.
-2. **Chunk.** The client divides a file into chunks and computes content hashes.
-3. **Upload.** Each unique chunk is uploaded directly to object storage or deduplicated.
-4. **Commit.** The metadata service records the file version and chunk manifest atomically.
-5. **Journal.** A monotonic change sequence identifies the new or changed file.
-6. **Sync.** Other devices request changes by cursor and receive file metadata.
-7. **Conflict.** Concurrent edits are compared; the system may preserve both versions.
-8. **Share.** ACL checks run for every read, download, and shared-link operation.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Start.** A desktop or web client creates a file, folder, or upload session. **Typical time:** 5–30 ms upload-session metadata request; file transfer time excluded.
+2. **Chunk.** The client divides a file into chunks and computes content hashes. **Typical time:** 1–10 ms per chunk checksum/manifest handling (client hashing excluded).
+3. **Upload.** Each unique chunk is uploaded directly to object storage or deduplicated. **Typical time:** 10–100 ms per object part acknowledgement; network transfer may be much longer.
+4. **Commit.** The metadata service records the file version and chunk manifest atomically. **Typical time:** 5–30 ms version/manifest database transaction.
+5. **Journal.** A monotonic change sequence identifies the new or changed file. **Typical time:** 2–20 ms journal append in same transaction or outbox.
+6. **Sync.** Other devices request changes by cursor and receive file metadata. **Typical time:** 5–50 ms per change page; large sync is paginated.
+7. **Conflict.** Concurrent edits are compared; the system may preserve both versions. **Typical time:** 10–100 ms conflict detection/metadata compare.
+8. **Share.** ACL checks run for every read, download, and shared-link operation. **Typical time:** 1–10 ms ACL cache hit; 5–30 ms authoritative check on miss.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

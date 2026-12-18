@@ -181,17 +181,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Define.** A developer registers a versioned workflow and task definitions.
-2. **Start.** A run request stores inputs and creates the initial workflow state.
-3. **Append.** The coordinator writes an event and advances the durable state cursor.
-4. **Dispatch.** Ready tasks enter queues with lease and idempotency metadata.
-5. **Execute.** Workers perform external or internal activity and report a stable result.
-6. **Event.** The result appends to workflow history and activates the next branch.
-7. **Timer.** A durable timer waits for a due date, approval, or timeout.
-8. **Finish.** Terminal events close the run, run compensation if needed, and expose history.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Define.** A developer registers a versioned workflow and task definitions. **Typical time:** 5–30 ms definition validation/write.
+2. **Start.** A run request stores inputs and creates the initial workflow state. **Typical time:** 5–30 ms run creation transaction.
+3. **Append.** The coordinator writes an event and advances the durable state cursor. **Typical time:** 2–20 ms event append/state transition.
+4. **Dispatch.** Ready tasks enter queues with lease and idempotency metadata. **Typical time:** 1–10 ms task queue enqueue; queue wait varies.
+5. **Execute.** Workers perform external or internal activity and report a stable result. **Typical time:** 1–10 ms lease claim.
+6. **Event.** The result appends to workflow history and activates the next branch. **Typical time:** Task-specific: milliseconds to hours; external activities may take longer.
+7. **Timer.** A durable timer waits for a due date, approval, or timeout. **Typical time:** 2–15 ms task result/heartbeat write.
+8. **Finish.** Terminal events close the run, run compensation if needed, and expose history. **Typical time:** 1–20 ms terminal transition; compensation may take seconds to hours.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

@@ -173,17 +173,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Create.** The creator starts an upload and receives a resumable upload session.
-2. **Upload.** Chunks are streamed directly to durable object storage through signed URLs.
-3. **Commit.** A manifest commit atomically records upload state and original object location.
-4. **Transcode.** A transcoding DAG produces adaptive HLS/DASH formats and thumbnails.
-5. **Publish.** The metadata service switches the video to published after required jobs succeed.
-6. **Serve.** The CDN caches video segments and serves them from the nearest edge.
-7. **Search.** Metadata/index streams update title, description, topic, and moderation records.
-8. **Observe.** View and engagement events are aggregated asynchronously for counts and ranking.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Create.** The creator starts an upload and receives a resumable upload session. **Typical time:** 5–30 ms upload-session API; client upload duration excluded.
+2. **Upload.** Chunks are streamed directly to durable object storage through signed URLs. **Typical time:** 10–100 ms session authorization/control-plane setup.
+3. **Commit.** A manifest commit atomically records upload state and original object location. **Typical time:** 10–100 ms multipart manifest commit after upload.
+4. **Transcode.** A transcoding DAG produces adaptive HLS/DASH formats and thumbnails. **Typical time:** 1–30 min transcoding depending on duration, codec, resolution, and queue; not request latency.
+5. **Publish.** The metadata service switches the video to published after required jobs succeed. **Typical time:** 5–30 ms publish-state transaction after required renditions complete.
+6. **Serve.** The CDN caches video segments and serves them from the nearest edge. **Typical time:** 10–100 ms CDN cache hit; 50–500 ms origin miss before first segment.
+7. **Search.** Metadata/index streams update title, description, topic, and moderation records. **Typical time:** 1–30 s for search/index propagation.
+8. **Observe.** View and engagement events are aggregated asynchronously for counts and ranking. **Typical time:** 1–10 s counter aggregation windows; playback is not blocked.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

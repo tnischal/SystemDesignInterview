@@ -173,17 +173,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Request.** Checkout sends SKU, warehouse, quantity, and idempotency data.
-2. **Validate.** The service checks SKU, location, policy, and existing reservation.
-3. **CAS.** A conditional SQL update decrements available and increments reserved atomically.
-4. **Persist.** The reservation and immutable inventory ledger commit together.
-5. **Publish.** An inventory event is added to the outbox and relayed to Kafka.
-6. **Hold.** Stock remains reserved until payment/fulfillment succeeds or time expires.
-7. **Release.** Cancellation or timeout returns stock with a compensating ledger entry.
-8. **Reconcile.** Warehouse and supplier feeds compare actual stock and correct discrepancies.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Request.** Checkout sends SKU, warehouse, quantity, and idempotency data. **Typical time:** 5–20 ms checkout request ingress.
+2. **Validate.** The service checks SKU, location, policy, and existing reservation. **Typical time:** 1–10 ms SKU/location validation.
+3. **CAS.** A conditional SQL update decrements available and increments reserved atomically. **Typical time:** 5–30 ms compare-and-set inventory transaction.
+4. **Persist.** The reservation and immutable inventory ledger commit together. **Typical time:** 5–20 ms reservation and ledger commit in same transaction.
+5. **Publish.** An inventory event is added to the outbox and relayed to Kafka. **Typical time:** 2–20 ms outbox publish/queue acknowledgment.
+6. **Hold.** Stock remains reserved until payment/fulfillment succeeds or time expires. **Typical time:** 5–30 ms reservation state transition; hold duration may be minutes.
+7. **Release.** Cancellation or timeout returns stock with a compensating ledger entry. **Typical time:** 5–30 ms batched release once expiration is noticed.
+8. **Reconcile.** Warehouse and supplier feeds compare actual stock and correct discrepancies. **Typical time:** 1–60 min reconciliation cadence; discrepancy repair is asynchronous.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

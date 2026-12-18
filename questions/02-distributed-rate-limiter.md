@@ -163,17 +163,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Receive.** An API gateway sends a request key and policy scope with the user request.
-2. **Classify.** The limiter identifies tenant, user, route, IP, or API-key dimensions.
-3. **Load rule.** It reads a cached rule or the regional policy store.
-4. **Check.** Redis runs an atomic token/window update and returns allow or deny.
-5. **Reject or allow.** Denied requests receive limit headers; allowed traffic continues to the backend.
-6. **Update.** The gateway caches a local decision only within policy bounds.
-7. **Observe.** Every decision, queue, and Redis latency is exported.
-8. **Fail safely.** The system uses the configured fail-open or fail-closed behavior if Redis is unavailable.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Receive.** An API gateway sends a request key and policy scope with the user request. **Typical time:** 1–5 ms gateway handoff.
+2. **Classify.** The limiter identifies tenant, user, route, IP, or API-key dimensions. **Typical time:** <1 ms key/policy classification.
+3. **Load rule.** It reads a cached rule or the regional policy store. **Typical time:** <1 ms cached rule lookup; 2–10 ms config-store miss.
+4. **Check.** Redis runs an atomic token/window update and returns allow or deny. **Typical time:** 1–5 ms atomic Redis check.
+5. **Reject or allow.** Denied requests receive limit headers; allowed traffic continues to the backend. **Typical time:** 1–5 ms allow/deny response decision.
+6. **Update.** The gateway caches a local decision only within policy bounds. **Typical time:** <1 ms local counter/decision cache update.
+7. **Observe.** Every decision, queue, and Redis latency is exported. **Typical time:** 1–5 ms async metrics enqueue.
+8. **Fail safely.** The system uses the configured fail-open or fail-closed behavior if Redis is unavailable. **Typical time:** <1 ms local fail policy decision; dependency recovery is separate.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

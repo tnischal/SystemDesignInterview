@@ -173,17 +173,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Create.** The customer submits items and shipping/payment choices.
-2. **Validate.** The order service checks catalog, address, pricing, inventory, and idempotency.
-3. **Persist.** One transaction stores order, items, and initial state while publishing an outbox event.
-4. **Payment.** A payment service either charges or marks the order payment-failed.
-5. **Inventory.** A reservation service holds stock or triggers order compensation.
-6. **Fulfill.** Shipment state is created, carrier events update it, and the customer is notified.
-7. **Update.** Every state transition is an append-only event and ordered state-machine change.
-8. **Close.** Cancellation, return, refund, or completion reconciles all downstream services.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Create.** The customer submits items and shipping/payment choices. **Typical time:** 5–20 ms order API ingress.
+2. **Validate.** The order service checks catalog, address, pricing, inventory, and idempotency. **Typical time:** 5–30 ms validation and idempotency check.
+3. **Persist.** One transaction stores order, items, and initial state while publishing an outbox event. **Typical time:** 5–30 ms order/items/outbox database transaction.
+4. **Payment.** A payment service either charges or marks the order payment-failed. **Typical time:** 100–2000 ms payment authorization; asynchronous when provider is slow.
+5. **Inventory.** A reservation service holds stock or triggers order compensation. **Typical time:** 5–50 ms inventory reservation; cross-service queue can add 10 ms to seconds.
+6. **Fulfill.** Shipment state is created, carrier events update it, and the customer is notified. **Typical time:** 100–2000 ms carrier/shipment API call; normally asynchronous.
+7. **Update.** Every state transition is an append-only event and ordered state-machine change. **Typical time:** 5–30 ms state transition/event append.
+8. **Close.** Cancellation, return, refund, or completion reconciles all downstream services. **Typical time:** 5–30 ms close/cancel transaction; downstream refund/return can take seconds to minutes.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

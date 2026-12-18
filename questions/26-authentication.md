@@ -171,17 +171,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Start.** The client sends credentials, OAuth parameters, or a passkey challenge.
-2. **Protect.** The edge validates schema, bot risk, token replay, and login rate limits.
-3. **Verify.** The auth service checks credential or identity proof and tenant status.
-4. **MFA.** The system challenges only when policy requires another factor.
-5. **Sign.** An authorized signer issues short-lived JWTs and optional refresh/session tokens.
-6. **Create session.** The refresh/session state is stored with device, scope, and expiration.
-7. **Authorize.** APIs validate signature/JWKS and application or OAuth scopes locally.
-8. **Revoke.** Logout or compromise writes revocation state and globally invalidates sessions.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Start.** The client sends credentials, OAuth parameters, or a passkey challenge. **Typical time:** 5–20 ms auth request ingress.
+2. **Protect.** The edge validates schema, bot risk, token replay, and login rate limits. **Typical time:** 1–10 ms bot/rate policy checks.
+3. **Verify.** The auth service checks credential or identity proof and tenant status. **Typical time:** 10–100 ms password hash verification; passkey/MFA network round trip may be 50–500 ms.
+4. **MFA.** The system challenges only when policy requires another factor. **Typical time:** 50–500 ms MFA delivery/verification; user think time excluded.
+5. **Sign.** An authorized signer issues short-lived JWTs and optional refresh/session tokens. **Typical time:** 1–10 ms local token signing; KMS/HSM signing may be 5–30 ms.
+6. **Create session.** The refresh/session state is stored with device, scope, and expiration. **Typical time:** 5–20 ms durable session write.
+7. **Authorize.** APIs validate signature/JWKS and application or OAuth scopes locally. **Typical time:** 1–5 ms local JWT validation; JWKS miss 5–50 ms.
+8. **Revoke.** Logout or compromise writes revocation state and globally invalidates sessions. **Typical time:** 5–20 ms revocation write; propagation to all regions may take seconds.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

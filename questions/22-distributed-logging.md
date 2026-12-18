@@ -169,17 +169,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Collect.** An agent reads application logs and attaches service, host, and trace fields.
-2. **Batch.** Collectors compress and batch records for efficient network delivery.
-3. **Ingest.** Regional collectors write records to Kafka or a local disk-backed queue.
-4. **Parse.** Stream processors normalize timestamps, levels, fields, PII, and labels.
-5. **Index.** Hot shards receive tenant/time/level/service segments.
-6. **Query.** The query service fans out across relevant shards and merges results.
-7. **Archive.** Old or cold segments are rolled into compressed object storage.
-8. **Expire.** Retention policies delete expired segments and maintain tenant residency.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Collect.** An agent reads application logs and attaches service, host, and trace fields. **Typical time:** 1–10 ms agent read/buffer overhead.
+2. **Batch.** Collectors compress and batch records for efficient network delivery. **Typical time:** 1–20 ms batch compression; flush interval often 100 ms–5 sec.
+3. **Ingest.** Regional collectors write records to Kafka or a local disk-backed queue. **Typical time:** 2–20 ms durable ingest acknowledgment.
+4. **Parse.** Stream processors normalize timestamps, levels, fields, PII, and labels. **Typical time:** 5–100 ms parse/redaction per batch.
+5. **Index.** Hot shards receive tenant/time/level/service segments. **Typical time:** 10–500 ms indexing per batch; queue lag adds seconds under load.
+6. **Query.** The query service fans out across relevant shards and merges results. **Typical time:** 50–500 ms query across a few shards; wide scans can take seconds.
+7. **Archive.** Old or cold segments are rolled into compressed object storage. **Typical time:** 10–100 ms archive segment write.
+8. **Expire.** Retention policies delete expired segments and maintain tenant residency. **Typical time:** Retention deletion runs asynchronously, typically hourly/daily.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

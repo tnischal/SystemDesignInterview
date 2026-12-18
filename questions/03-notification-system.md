@@ -175,17 +175,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Receive.** A product service creates a notification through a single API.
-2. **Validate.** The notification service checks recipient, template, tenant, channel, and idempotency key.
-3. **Persist.** It saves notification state and writes an outbox/event for durable delivery.
-4. **Queue.** Kafka or SQS routes the event by channel and priority.
-5. **Prepare.** Workers load cached templates/preferences and build the provider payload.
-6. **Deliver.** Channel gateways call push, email, SMS, or in-app providers with retryable credentials.
-7. **Acknowledge.** Provider webhooks return delivery, bounce, or failure events.
-8. **Reconcile.** Workers update state, retry transient failures, or move poison items to DLQ/alerts.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Receive.** A product service creates a notification through a single API. **Typical time:** 5–20 ms API ingress.
+2. **Validate.** The notification service checks recipient, template, tenant, channel, and idempotency key. **Typical time:** 2–10 ms recipient/template/idempotency validation.
+3. **Persist.** It saves notification state and writes an outbox/event for durable delivery. **Typical time:** 5–25 ms database transaction plus outbox.
+4. **Queue.** Kafka or SQS routes the event by channel and priority. **Typical time:** 2–10 ms broker publish acknowledgement; queue wait may be 10 ms to seconds.
+5. **Prepare.** Workers load cached templates/preferences and build the provider payload. **Typical time:** 2–20 ms cached template lookup and payload preparation.
+6. **Deliver.** Channel gateways call push, email, SMS, or in-app providers with retryable credentials. **Typical time:** 50–1000 ms provider request; actual delivery may take seconds to minutes.
+7. **Acknowledge.** Provider webhooks return delivery, bounce, or failure events. **Typical time:** Webhook processing 5–30 ms after provider callback arrives.
+8. **Reconcile.** Workers update state, retry transient failures, or move poison items to DLQ/alerts. **Typical time:** 5–30 ms state update/retry enqueue; retry delay is seconds to minutes.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

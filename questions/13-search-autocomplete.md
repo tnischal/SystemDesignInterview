@@ -168,17 +168,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Receive.** The client sends a prefix, locale, and optional personalization context.
-2. **Normalize.** The API trims, normalizes, language-tags, and safety-checks the query.
-3. **Lookup.** It checks a local/Redis prefix cache and trie snapshot.
-4. **Rank.** The index combines static popularity, freshness, locale, and personalization.
-5. **Filter.** Blocked, unsafe, or policy-sensitive terms are removed.
-6. **Return.** The API responds with a small ordered list and short edge TTL.
-7. **Learn.** Search and selection events update trend aggregates asynchronously.
-8. **Publish.** A new trie snapshot is built, validated, and atomically deployed.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Receive.** The client sends a prefix, locale, and optional personalization context. **Typical time:** 5–20 ms API ingress.
+2. **Normalize.** The API trims, normalizes, language-tags, and safety-checks the query. **Typical time:** 1–5 ms normalization/safety checks.
+3. **Lookup.** It checks a local/Redis prefix cache and trie snapshot. **Typical time:** <1 ms edge/Redis prefix hit; 2–20 ms index lookup on miss.
+4. **Rank.** The index combines static popularity, freshness, locale, and personalization. **Typical time:** 1–10 ms bounded candidate scoring.
+5. **Filter.** Blocked, unsafe, or policy-sensitive terms are removed. **Typical time:** 1–5 ms moderation filtering.
+6. **Return.** The API responds with a small ordered list and short edge TTL. **Typical time:** 1–5 ms response serialization; target total often <50 ms p95.
+7. **Learn.** Search and selection events update trend aggregates asynchronously. **Typical time:** 2–10 ms async query event enqueue.
+8. **Publish.** A new trie snapshot is built, validated, and atomically deployed. **Typical time:** 1–10 min for trend aggregation/index rebuild; deployment is background.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

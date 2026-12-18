@@ -162,17 +162,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Receive.** An application sends get, set, delete, or batch-cache operation.
-2. **Hash.** A proxy maps the key to a shard using a consistent-hash ring.
-3. **Primary.** The request reaches the primary cache node; replicas provide fault tolerance.
-4. **Get.** A cache hit returns immediately; a miss may trigger a bounded source read.
-5. **Set.** Writes apply TTL, eviction policy, namespace, and replication rules atomically.
-6. **Replicate.** Replica nodes copy the value or maintain the same key-range ownership epoch.
-7. **Evict.** LRU/LFU/TTL removes cold data; hot-key replication prevents a single node overload.
-8. **Recover.** Health and epoch checks replace stale primaries and rebalance virtual nodes.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Receive.** An application sends get, set, delete, or batch-cache operation. **Typical time:** 1–5 ms client-to-proxy handoff.
+2. **Hash.** A proxy maps the key to a shard using a consistent-hash ring. **Typical time:** <1 ms key hash/ring lookup.
+3. **Primary.** The request reaches the primary cache node; replicas provide fault tolerance. **Typical time:** 1–5 ms primary node network and command handling.
+4. **Get.** A cache hit returns immediately; a miss may trigger a bounded source read. **Typical time:** <1 ms local hit; 2–20 ms source miss depending on backing store.
+5. **Set.** Writes apply TTL, eviction policy, namespace, and replication rules atomically. **Typical time:** 1–5 ms write and local replication acknowledgement.
+6. **Replicate.** Replica nodes copy the value or maintain the same key-range ownership epoch. **Typical time:** 1–10 ms replica propagation, depending on consistency mode.
+7. **Evict.** LRU/LFU/TTL removes cold data; hot-key replication prevents a single node overload. **Typical time:** 1–10 ms eviction/accounting work, usually background.
+8. **Recover.** Health and epoch checks replace stale primaries and rebalance virtual nodes. **Typical time:** 10–500 ms node failover/ring update; client retry may add a round trip.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

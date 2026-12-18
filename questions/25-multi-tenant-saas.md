@@ -175,17 +175,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Onboard.** Administrators create a tenant, region, tier, limits, and keys.
-2. **Authenticate.** The gateway identifies user, tenant, and authorization claims.
-3. **Resolve policy.** The service loads tenant config, feature flags, quotas, and isolation mode.
-4. **Check quota.** A meter/rate service applies burst and usage policy before work.
-5. **Execute.** Application services add tenant ID to every query and cache key.
-6. **Store.** Shared tables shard by tenant or enterprise tenants use a dedicated tier.
-7. **Meter.** Usage events stream to billing and quota control stores.
-8. **Recover.** Config rollouts, suspension, migration, and key rotation affect only the tenant scope.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Onboard.** Administrators create a tenant, region, tier, limits, and keys. **Typical time:** 5–20 ms tenant onboarding API.
+2. **Authenticate.** The gateway identifies user, tenant, and authorization claims. **Typical time:** 1–5 ms identity/tenant claim validation.
+3. **Resolve policy.** The service loads tenant config, feature flags, quotas, and isolation mode. **Typical time:** 1–10 ms local config cache; catalog miss 5–30 ms.
+4. **Check quota.** A meter/rate service applies burst and usage policy before work. **Typical time:** 1–5 ms local quota check; Redis update 1–10 ms.
+5. **Execute.** Application services add tenant ID to every query and cache key. **Typical time:** 5–50 ms normal service operation, workload-specific.
+6. **Store.** Shared tables shard by tenant or enterprise tenants use a dedicated tier. **Typical time:** 5–30 ms database query/transaction before application work.
+7. **Meter.** Usage events stream to billing and quota control stores. **Typical time:** 2–20 ms usage event enqueue; aggregation seconds to minutes.
+8. **Recover.** Config rollouts, suspension, migration, and key rotation affect only the tenant scope. **Typical time:** 5–30 ms config migration step; full data migration takes minutes to hours.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

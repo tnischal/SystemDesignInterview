@@ -171,17 +171,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Create.** A user posts text, media, or metadata through the post API.
-2. **Persist.** The post service stores immutable post data and publishes a post-created event.
-3. **Resolve graph.** The follow service finds followers and applies privacy rules.
-4. **Fan out.** Kafka workers append posts to active-user timeline caches.
-5. **Read.** A user requests a feed; Redis returns recent precomputed entries.
-6. **Merge.** The ranking service merges timeline entries with celebrity and recommendation candidates.
-7. **Rank.** Scores are recomputed from relationship, freshness, engagement, and policy signals.
-8. **Page.** A cursor identifies the last item and the API returns the next feed page.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Create.** A user posts text, media, or metadata through the post API. **Typical time:** 5–20 ms post API ingress.
+2. **Persist.** The post service stores immutable post data and publishes a post-created event. **Typical time:** 5–25 ms post persistence and outbox.
+3. **Resolve graph.** The follow service finds followers and applies privacy rules. **Typical time:** 5–50 ms follower lookup; large accounts can be async.
+4. **Fan out.** Kafka workers append posts to active-user timeline caches. **Typical time:** 10 ms–seconds for fanout depending on follower count; asynchronous.
+5. **Read.** A user requests a feed; Redis returns recent precomputed entries. **Typical time:** 5–30 ms feed cache lookup.
+6. **Merge.** The ranking service merges timeline entries with celebrity and recommendation candidates. **Typical time:** 5–50 ms candidate merge; cache/database miss may add 10–50 ms.
+7. **Rank.** Scores are recomputed from relationship, freshness, engagement, and policy signals. **Typical time:** 5–30 ms ranking for bounded candidate set.
+8. **Page.** A cursor identifies the last item and the API returns the next feed page. **Typical time:** 1–5 ms cursor/page serialization; total feed API target typically 50–200 ms p95.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

@@ -163,17 +163,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Receive.** The browser or API client sends a long URL and optional settings.
-2. **Validate.** The gateway authenticates the request, checks limits, and rejects unsafe URLs.
-3. **Create.** The write service asks the ID/KGS service for a unique code and persists the link record.
-4. **Confirm.** The API returns the short URL only after the database write succeeds.
-5. **Redirect.** A later request reaches the edge; the cache is checked before the database.
-6. **Resolve.** A cache miss reads the link by code and restores it into cache.
-7. **Track.** The redirect sends a lightweight click event asynchronously.
-8. **Analyze.** Analytics consumers aggregate events instead of slowing the redirect response.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Receive.** The browser or API client sends a long URL and optional settings. **Typical time:** 5–20 ms edge/API ingress.
+2. **Validate.** The gateway authenticates the request, checks limits, and rejects unsafe URLs. **Typical time:** 1–5 ms validation and auth.
+3. **Create.** The write service asks the ID/KGS service for a unique code and persists the link record. **Typical time:** 5–25 ms ID allocation plus durable link write.
+4. **Confirm.** The API returns the short URL only after the database write succeeds. **Typical time:** 1–5 ms response serialization.
+5. **Redirect.** A later request reaches the edge; the cache is checked before the database. **Typical time:** 1–5 ms edge/cache redirect hit; 5–30 ms on origin miss.
+6. **Resolve.** A cache miss reads the link by code and restores it into cache. **Typical time:** 5–30 ms cache fill and URL resolution on miss.
+7. **Track.** The redirect sends a lightweight click event asynchronously. **Typical time:** 2–10 ms to enqueue click event asynchronously.
+8. **Analyze.** Analytics consumers aggregate events instead of slowing the redirect response. **Typical time:** 1–60 s for analytics aggregation; not on redirect path.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

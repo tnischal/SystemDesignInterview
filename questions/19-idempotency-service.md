@@ -158,17 +158,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Receive.** A mutation includes a tenant, operation, and idempotency key.
-2. **Validate.** The middleware ensures the key matches the exact operation and payload.
-3. **Acquire.** An atomic record or Redis lock changes the key to IN_PROGRESS.
-4. **Execute.** The business service performs only the side effects protected by that key.
-5. **Capture.** The response status, headers, and body are persisted durably.
-6. **Complete.** The key becomes terminal and can be replayed repeatedly.
-7. **Repeat.** Concurrent or later retries return the in-progress state or original response.
-8. **Expire.** The key is retained until beyond the supported retry window, then removed.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Receive.** A mutation includes a tenant, operation, and idempotency key. **Typical time:** 1–5 ms API/middleware ingress.
+2. **Validate.** The middleware ensures the key matches the exact operation and payload. **Typical time:** 1–5 ms canonicalization and payload hash.
+3. **Acquire.** An atomic record or Redis lock changes the key to IN_PROGRESS. **Typical time:** 1–10 ms atomic key claim; durable database miss/write may take 5–25 ms.
+4. **Execute.** The business service performs only the side effects protected by that key. **Typical time:** Business operation dependent; commonly 5–100 ms local, external calls longer.
+5. **Capture.** The response status, headers, and body are persisted durably. **Typical time:** 2–15 ms response persistence.
+6. **Complete.** The key becomes terminal and can be replayed repeatedly. **Typical time:** 1–5 ms terminal state update.
+7. **Repeat.** Concurrent or later retries return the in-progress state or original response. **Typical time:** 1–5 ms duplicate lookup/replay; in-progress wait is bounded by API policy.
+8. **Expire.** The key is retained until beyond the supported retry window, then removed. **Typical time:** Cleanup runs in batches every minutes/hours and is not request latency.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 

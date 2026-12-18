@@ -169,17 +169,19 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ### Step-by-step data flow
 
-1. **Connect.** The client establishes an authenticated WebSocket connection.
-2. **Send.** The client submits a message with conversation and stable message IDs.
-3. **Validate.** The chat gateway checks membership, permissions, and idempotency.
-4. **Order.** The chat service appends the message to the conversation partition.
-5. **Durable write.** The message is written to the ordered store before acknowledgment.
-6. **Fan out.** The event stream sends data to online gateways and offline inbox workers.
-7. **Deliver.** Gateways push live messages and receipts to matching devices.
-8. **Sync.** Offline devices reconnect and fetch missing messages with a cursor.
+**Timing guide:** These are illustrative steady-state service-time ranges, broadly p95 targets, not guarantees. They exclude client internet latency unless noted. Steps marked async/queue/provider are not added to the synchronous response time; their end-to-end completion can be much longer.
+
+
+1. **Connect.** The client establishes an authenticated WebSocket connection. **Typical time:** 5–30 ms WebSocket/API ingress.
+2. **Send.** The client submits a message with conversation and stable message IDs. **Typical time:** 1–10 ms membership and idempotency check.
+3. **Validate.** The chat gateway checks membership, permissions, and idempotency. **Typical time:** 2–15 ms partition sequence assignment and durable append.
+4. **Order.** The chat service appends the message to the conversation partition. **Typical time:** 5–25 ms durable message-store commit.
+5. **Durable write.** The message is written to the ordered store before acknowledgment. **Typical time:** 2–20 ms event publish/fanout enqueue.
+6. **Fan out.** The event stream sends data to online gateways and offline inbox workers. **Typical time:** 5–50 ms push to online gateway; device network adds variable delay.
+7. **Deliver.** Gateways push live messages and receipts to matching devices. **Typical time:** 5–30 ms receipt persistence after client ack.
+8. **Sync.** Offline devices reconnect and fetch missing messages with a cursor. **Typical time:** 5–30 ms cursor read; offline catch-up is paged and may take longer.
 
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
-
 
 ## Algorithms to explain in an interview
 
