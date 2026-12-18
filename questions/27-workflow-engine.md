@@ -193,6 +193,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Durable state machine with event history
+
+A workflow run is a long-lived state machine. Each input/result advances a durable cursor so a coordinator can restart and continue.
+
+**Workflow:** (1) Pin a run to an immutable workflow definition version. (2) Append a run event such as `TaskScheduled` or `TaskCompleted`. (3) Update current state/cursor transactionally with the event. (4) On restart, restore a snapshot and replay later events.
+
+**Pros:** Auditable recovery and deterministic progress. **Cons:** Event schemas and replay behavior must remain compatible; history can grow large. **Use when:** Processes last minutes to months and survive service restarts.
+
+### 2. Durable timers and task leases
+
+Timers and leases let the engine wait without keeping a thread open, then safely dispatch work.
+
+**Workflow:** (1) Persist a timer due time or task-ready record. (2) Scheduler scans due partitions and grants worker a lease/fencing token. (3) Worker reports result before lease expiry. (4) If lease expires, task can be retried; idempotency prevents duplicated side effects.
+
+**Pros:** Scales long waits and recovers crashed workers. **Cons:** Timer precision, lease renewal, and duplicate task execution need explicit design. **Use when:** Workflows include delays, callbacks, or human approval.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes workflow state faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -303,24 +321,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Durable state machine with event history
-
-A workflow run is a long-lived state machine. Each input/result advances a durable cursor so a coordinator can restart and continue.
-
-**Workflow:** (1) Pin a run to an immutable workflow definition version. (2) Append a run event such as `TaskScheduled` or `TaskCompleted`. (3) Update current state/cursor transactionally with the event. (4) On restart, restore a snapshot and replay later events.
-
-**Pros:** Auditable recovery and deterministic progress. **Cons:** Event schemas and replay behavior must remain compatible; history can grow large. **Use when:** Processes last minutes to months and survive service restarts.
-
-### 2. Durable timers and task leases
-
-Timers and leases let the engine wait without keeping a thread open, then safely dispatch work.
-
-**Workflow:** (1) Persist a timer due time or task-ready record. (2) Scheduler scans due partitions and grants worker a lease/fencing token. (3) Worker reports result before lease expiry. (4) If lease expires, task can be retried; idempotency prevents duplicated side effects.
-
-**Pros:** Scales long waits and recovers crashed workers. **Cons:** Timer precision, lease renewal, and duplicate task execution need explicit design. **Use when:** Workflows include delays, callbacks, or human approval.
 
 ## 17. Interview discussion prompts
 

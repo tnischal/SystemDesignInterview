@@ -183,6 +183,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Resumable multipart upload
+
+Large files are sent in independent parts so a network interruption does not force the entire file to restart.
+
+**Workflow:** (1) Create an upload session with expected size and checksum. (2) Split bytes into numbered parts and upload each with a retryable part ID. (3) Store each part's ETag/checksum. (4) Complete only when the expected parts are present and final size/checksum validates.
+
+**Pros:** Parallel throughput and recovery from partial failures. **Cons:** Requires cleanup of abandoned parts and careful part ordering/completion. **Use when:** Files are large or clients have unreliable networks.
+
+### 2. Checksum verification
+
+A checksum confirms that uploaded bytes match what the client intended.
+
+**Workflow:** (1) Client calculates per-part and/or whole-object checksum. (2) Storage records checksum with each part. (3) Completion assembles parts and compares final checksum. (4) Mismatch leaves upload unpublishable and prompts retransmission.
+
+**Pros:** Detects corruption and wrong/missing chunks. **Cons:** Whole-file hashing can be CPU-heavy; checksums do not prove file safety. **Use when:** Integrity matters for file storage, backups, and media uploads.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes large file uploads faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -293,24 +311,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Resumable multipart upload
-
-Large files are sent in independent parts so a network interruption does not force the entire file to restart.
-
-**Workflow:** (1) Create an upload session with expected size and checksum. (2) Split bytes into numbered parts and upload each with a retryable part ID. (3) Store each part's ETag/checksum. (4) Complete only when the expected parts are present and final size/checksum validates.
-
-**Pros:** Parallel throughput and recovery from partial failures. **Cons:** Requires cleanup of abandoned parts and careful part ordering/completion. **Use when:** Files are large or clients have unreliable networks.
-
-### 2. Checksum verification
-
-A checksum confirms that uploaded bytes match what the client intended.
-
-**Workflow:** (1) Client calculates per-part and/or whole-object checksum. (2) Storage records checksum with each part. (3) Completion assembles parts and compares final checksum. (4) Mismatch leaves upload unpublishable and prompts retransmission.
-
-**Pros:** Detects corruption and wrong/missing chunks. **Cons:** Whole-file hashing can be CPU-heavy; checksums do not prove file safety. **Use when:** Integrity matters for file storage, backups, and media uploads.
 
 ## 17. Interview discussion prompts
 

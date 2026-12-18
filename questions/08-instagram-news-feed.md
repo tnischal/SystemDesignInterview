@@ -183,6 +183,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Fan-out on write, fan-out on read, and hybrid feed construction
+
+Fan-out means distributing a new post to followers' feed timelines. Push-on-write precomputes feeds; pull-on-read gathers posts when a user opens the app.
+
+**Workflow:** (1) For ordinary accounts, publish an event and append the post ID to follower timelines. (2) For celebrity accounts with huge audiences, do not write to every follower; keep the post in the author's stream. (3) On feed read, fetch the precomputed timeline and merge recent celebrity posts. (4) Deduplicate, filter privacy/deleted posts, rank, then return a cursor page.
+
+**Pros:** Push makes normal reads fast; pull avoids enormous write fanout for celebrities. **Cons:** Push costs storage and work on every post; pull costs read-time fanout; hybrid systems are more complex. **Use when:** Social graphs have skewed follower counts.
+
+### 2. Feed ranking with bounded candidate selection
+
+Ranking orders candidate posts using relevance signals; it should not scan all posts in the network.
+
+**Workflow:** (1) Gather a bounded set from followed accounts and recommendation sources. (2) Remove posts the viewer cannot access. (3) Score candidates using recency, relationship, and engagement features. (4) Sort by score and use a stable cursor for pagination.
+
+**Pros:** Personalized feed without materializing every possible ranking. **Cons:** Feature freshness and score explainability are challenging; ranking can hide fresh content if signals are wrong. **Use when:** A feed must balance recency and relevance.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes social posts and feeds faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -293,24 +311,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Fan-out on write, fan-out on read, and hybrid feed construction
-
-Fan-out means distributing a new post to followers' feed timelines. Push-on-write precomputes feeds; pull-on-read gathers posts when a user opens the app.
-
-**Workflow:** (1) For ordinary accounts, publish an event and append the post ID to follower timelines. (2) For celebrity accounts with huge audiences, do not write to every follower; keep the post in the author's stream. (3) On feed read, fetch the precomputed timeline and merge recent celebrity posts. (4) Deduplicate, filter privacy/deleted posts, rank, then return a cursor page.
-
-**Pros:** Push makes normal reads fast; pull avoids enormous write fanout for celebrities. **Cons:** Push costs storage and work on every post; pull costs read-time fanout; hybrid systems are more complex. **Use when:** Social graphs have skewed follower counts.
-
-### 2. Feed ranking with bounded candidate selection
-
-Ranking orders candidate posts using relevance signals; it should not scan all posts in the network.
-
-**Workflow:** (1) Gather a bounded set from followed accounts and recommendation sources. (2) Remove posts the viewer cannot access. (3) Score candidates using recency, relationship, and engagement features. (4) Sort by score and use a stable cursor for pagination.
-
-**Pros:** Personalized feed without materializing every possible ranking. **Cons:** Feature freshness and score explainability are challenging; ranking can hide fresh content if signals are wrong. **Use when:** A feed must balance recency and relevance.
 
 ## 17. Interview discussion prompts
 

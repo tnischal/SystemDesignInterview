@@ -187,6 +187,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Retry with exponential backoff and jitter
+
+A temporary provider error should not cause every worker to retry at the same moment. Exponential backoff increases the delay after each failure; jitter randomizes it to spread retries.
+
+**Workflow:** (1) Classify the result as retryable (timeout/429/5xx) or permanent (invalid recipient/template). (2) For retry number `n`, wait approximately `min(max_delay, base × 2^n)` plus random jitter. (3) Respect provider `Retry-After` when supplied. (4) Stop after an attempt/time budget and send the item to a DLQ or operator workflow.
+
+**Pros:** Protects providers during outages and reduces synchronized retry spikes. **Cons:** Delivery is delayed; retries can still duplicate delivery if provider calls are not idempotent. **Use when:** Calling SMS, email, push, webhook, or any dependency that can fail temporarily.
+
+### 2. Idempotent delivery state machine
+
+Treat one notification as a durable state machine so queue redelivery does not create unlimited duplicate attempts.
+
+**Workflow:** (1) Create a notification under a unique tenant/idempotency key. (2) Move it through `PENDING → SENDING → SENT` or `RETRY/DLQ` using conditional updates. (3) Give each provider request a stable notification/attempt ID. (4) Match provider callbacks to that ID and update the same record.
+
+**Pros:** Makes retries observable and duplicate queue events safe. **Cons:** A provider that offers no idempotency support can still deliver twice after an ambiguous timeout. **Use when:** Any asynchronous delivery pipeline with at-least-once queues.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes notifications faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -297,24 +315,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Retry with exponential backoff and jitter
-
-A temporary provider error should not cause every worker to retry at the same moment. Exponential backoff increases the delay after each failure; jitter randomizes it to spread retries.
-
-**Workflow:** (1) Classify the result as retryable (timeout/429/5xx) or permanent (invalid recipient/template). (2) For retry number `n`, wait approximately `min(max_delay, base × 2^n)` plus random jitter. (3) Respect provider `Retry-After` when supplied. (4) Stop after an attempt/time budget and send the item to a DLQ or operator workflow.
-
-**Pros:** Protects providers during outages and reduces synchronized retry spikes. **Cons:** Delivery is delayed; retries can still duplicate delivery if provider calls are not idempotent. **Use when:** Calling SMS, email, push, webhook, or any dependency that can fail temporarily.
-
-### 2. Idempotent delivery state machine
-
-Treat one notification as a durable state machine so queue redelivery does not create unlimited duplicate attempts.
-
-**Workflow:** (1) Create a notification under a unique tenant/idempotency key. (2) Move it through `PENDING → SENDING → SENT` or `RETRY/DLQ` using conditional updates. (3) Give each provider request a stable notification/attempt ID. (4) Match provider callbacks to that ID and update the same record.
-
-**Pros:** Makes retries observable and duplicate queue events safe. **Cons:** A provider that offers no idempotency support can still deliver twice after an ambiguous timeout. **Use when:** Any asynchronous delivery pipeline with at-least-once queues.
 
 ## 17. Interview discussion prompts
 

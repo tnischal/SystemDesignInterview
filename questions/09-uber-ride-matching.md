@@ -188,6 +188,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Geospatial cell search (H3/geohash)
+
+Latitude/longitude is continuous, so the system maps nearby points into grid cells. A rider's cell and neighboring cells are searched for drivers.
+
+**Workflow:** (1) Convert each driver's location into a cell at an appropriate resolution. (2) Update the driver's cell/status with a short freshness timestamp. (3) Convert pickup coordinates to a cell and enumerate nearby cells. (4) Filter candidates by exact distance, vehicle, status, and freshness.
+
+**Pros:** Fast indexed lookup without scanning every driver. **Cons:** Cell boundaries and resolution can include too many/few candidates; locations become stale. **Use when:** Matching nearby supply in a large geographic area.
+
+### 2. Offer-and-lease dispatch
+
+Do not assign the same driver to multiple trips. A short lease creates a temporary exclusive offer, then conditional acceptance picks one winner.
+
+**Workflow:** (1) Rank eligible nearby drivers. (2) Create expiring offers with a unique trip version/fencing token. (3) First valid acceptance performs a compare-and-set from `SEARCHING` to `ASSIGNED`. (4) Expire losing offers and continue to the next candidate.
+
+**Pros:** Handles races and unresponsive drivers. **Cons:** Leases add timers and may expire during network delays; ranking and fairness can conflict. **Use when:** Dispatching scarce resources with near-real-time response.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes ride requests and driver locations faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -298,24 +316,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Geospatial cell search (H3/geohash)
-
-Latitude/longitude is continuous, so the system maps nearby points into grid cells. A rider's cell and neighboring cells are searched for drivers.
-
-**Workflow:** (1) Convert each driver's location into a cell at an appropriate resolution. (2) Update the driver's cell/status with a short freshness timestamp. (3) Convert pickup coordinates to a cell and enumerate nearby cells. (4) Filter candidates by exact distance, vehicle, status, and freshness.
-
-**Pros:** Fast indexed lookup without scanning every driver. **Cons:** Cell boundaries and resolution can include too many/few candidates; locations become stale. **Use when:** Matching nearby supply in a large geographic area.
-
-### 2. Offer-and-lease dispatch
-
-Do not assign the same driver to multiple trips. A short lease creates a temporary exclusive offer, then conditional acceptance picks one winner.
-
-**Workflow:** (1) Rank eligible nearby drivers. (2) Create expiring offers with a unique trip version/fencing token. (3) First valid acceptance performs a compare-and-set from `SEARCHING` to `ASSIGNED`. (4) Expire losing offers and continue to the next candidate.
-
-**Pros:** Handles races and unresponsive drivers. **Cons:** Leases add timers and may expire during network delays; ranking and fairness can conflict. **Use when:** Dispatching scarce resources with near-real-time response.
 
 ## 17. Interview discussion prompts
 

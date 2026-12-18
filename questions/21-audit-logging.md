@@ -178,6 +178,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### Hash chaining for tamper evidence
+
+A hash chain makes a changed or removed audit event detectable. Each record includes a hash of itself and the previous record.
+
+**Workflow:** (1) Canonicalize event fields. (2) Compute `event_hash = H(previous_hash || canonical_event)`. (3) Append event and hash in order for a tenant/partition. (4) Periodically sign or externally anchor a bundle root so an attacker cannot rewrite the entire chain unnoticed.
+
+**Pros:** Detects modifications and missing records within an anchored range. **Cons:** A hash chain alone does not prevent deletion or prove who created the event; signing/key custody and ordering matter. **Use when:** Audit evidence must be verifiable after storage.
+
+### Merkle tree for bundle verification
+
+A Merkle tree summarizes many events in one root hash.
+
+**Workflow:** (1) Hash each event as a leaf. (2) Hash pairs of child hashes up the tree. (3) Sign/store the root for a time range. (4) Verify one event using its short sibling proof instead of rereading the whole archive.
+
+**Pros:** Efficient proof for large immutable bundles. **Cons:** Bundle construction and proof bookkeeping add complexity. **Use when:** Auditors need efficient integrity proofs for archived logs.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes audit events faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -288,24 +306,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### Hash chaining for tamper evidence
-
-A hash chain makes a changed or removed audit event detectable. Each record includes a hash of itself and the previous record.
-
-**Workflow:** (1) Canonicalize event fields. (2) Compute `event_hash = H(previous_hash || canonical_event)`. (3) Append event and hash in order for a tenant/partition. (4) Periodically sign or externally anchor a bundle root so an attacker cannot rewrite the entire chain unnoticed.
-
-**Pros:** Detects modifications and missing records within an anchored range. **Cons:** A hash chain alone does not prevent deletion or prove who created the event; signing/key custody and ordering matter. **Use when:** Audit evidence must be verifiable after storage.
-
-### Merkle tree for bundle verification
-
-A Merkle tree summarizes many events in one root hash.
-
-**Workflow:** (1) Hash each event as a leaf. (2) Hash pairs of child hashes up the tree. (3) Sign/store the root for a time range. (4) Verify one event using its short sibling proof instead of rereading the whole archive.
-
-**Pros:** Efficient proof for large immutable bundles. **Cons:** Bundle construction and proof bookkeeping add complexity. **Use when:** Auditors need efficient integrity proofs for archived logs.
 
 ## 17. Interview discussion prompts
 

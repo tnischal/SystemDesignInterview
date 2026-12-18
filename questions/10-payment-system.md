@@ -186,6 +186,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Idempotency-key state machine
+
+A timeout does not tell a client whether a charge succeeded. An idempotency key lets the same request safely retrieve the first operation's result.
+
+**Workflow:** (1) Scope key by merchant and operation and hash the request body. (2) Atomically create `IN_PROGRESS` if the key is new. (3) If it already exists, reject a different request hash or return/wait for the stored result. (4) Persist terminal response and provider reference before marking complete.
+
+**Pros:** Prevents duplicate charges from client retries. **Cons:** Keys need retention, concurrency control, and careful handling of ambiguous provider outcomes. **Use when:** Any payment, refund, or capture endpoint can be retried.
+
+### 2. Saga and reconciliation
+
+A payment crosses systems that cannot share one database transaction. A saga coordinates local steps and compensating actions; reconciliation repairs unknown outcomes.
+
+**Workflow:** (1) Record a durable payment state and outbox event. (2) Call the provider with a stable request ID. (3) On success/failure, transition state and append a ledger event; on timeout, mark outcome unknown rather than retrying blindly. (4) Query provider callbacks/settlement data and reconcile discrepancies.
+
+**Pros:** Coordinates independent systems without distributed transactions. **Cons:** Temporary partial states and compensations are normal; reconciliation is operationally necessary. **Use when:** A workflow spans the payment database, PSP, and ledger.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes payments and ledger entries faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -296,24 +314,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Idempotency-key state machine
-
-A timeout does not tell a client whether a charge succeeded. An idempotency key lets the same request safely retrieve the first operation's result.
-
-**Workflow:** (1) Scope key by merchant and operation and hash the request body. (2) Atomically create `IN_PROGRESS` if the key is new. (3) If it already exists, reject a different request hash or return/wait for the stored result. (4) Persist terminal response and provider reference before marking complete.
-
-**Pros:** Prevents duplicate charges from client retries. **Cons:** Keys need retention, concurrency control, and careful handling of ambiguous provider outcomes. **Use when:** Any payment, refund, or capture endpoint can be retried.
-
-### 2. Saga and reconciliation
-
-A payment crosses systems that cannot share one database transaction. A saga coordinates local steps and compensating actions; reconciliation repairs unknown outcomes.
-
-**Workflow:** (1) Record a durable payment state and outbox event. (2) Call the provider with a stable request ID. (3) On success/failure, transition state and append a ledger event; on timeout, mark outcome unknown rather than retrying blindly. (4) Query provider callbacks/settlement data and reconcile discrepancies.
-
-**Pros:** Coordinates independent systems without distributed transactions. **Cons:** Temporary partial states and compensations are normal; reconciliation is operationally necessary. **Use when:** A workflow spans the payment database, PSP, and ledger.
 
 ## 17. Interview discussion prompts
 

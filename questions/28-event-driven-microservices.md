@@ -184,6 +184,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Transactional outbox
+
+A service must update its database and publish an event. Writing to the database and broker separately creates a dual-write failure: one may succeed while the other fails.
+
+**Workflow:** (1) In one local DB transaction, update business rows and insert an outbox event. (2) A relay reads unpublished events and publishes them. (3) After broker acknowledgement, mark event published. (4) If relay crashes, it republishes; consumer deduplication handles duplicates.
+
+**Pros:** Prevents lost events between database commit and publish. **Cons:** Delivery is at-least-once; outbox cleanup and relay lag need management. **Use when:** Database changes must reliably produce downstream events.
+
+### 2. Inbox deduplication and saga compensation
+
+Consumers may see the same event more than once. An inbox records processed IDs; a saga coordinates multi-service actions.
+
+**Workflow:** (1) Consumer inserts `(consumer,event_id)` with a unique constraint. (2) If it already exists, acknowledge without repeating side effects. (3) Otherwise update local state and commit inbox row together. (4) For a multi-service process, emit success/failure events and run compensating steps on permanent failure.
+
+**Pros:** Safe event replay and recoverable cross-service business flows. **Cons:** Inbox storage grows; compensations may not undo external reality exactly. **Use when:** At-least-once messaging drives service state changes.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes domain events faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -294,24 +312,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Transactional outbox
-
-A service must update its database and publish an event. Writing to the database and broker separately creates a dual-write failure: one may succeed while the other fails.
-
-**Workflow:** (1) In one local DB transaction, update business rows and insert an outbox event. (2) A relay reads unpublished events and publishes them. (3) After broker acknowledgement, mark event published. (4) If relay crashes, it republishes; consumer deduplication handles duplicates.
-
-**Pros:** Prevents lost events between database commit and publish. **Cons:** Delivery is at-least-once; outbox cleanup and relay lag need management. **Use when:** Database changes must reliably produce downstream events.
-
-### 2. Inbox deduplication and saga compensation
-
-Consumers may see the same event more than once. An inbox records processed IDs; a saga coordinates multi-service actions.
-
-**Workflow:** (1) Consumer inserts `(consumer,event_id)` with a unique constraint. (2) If it already exists, acknowledge without repeating side effects. (3) Otherwise update local state and commit inbox row together. (4) For a multi-service process, emit success/failure events and run compensating steps on permanent failure.
-
-**Pros:** Safe event replay and recoverable cross-service business flows. **Cons:** Inbox storage grows; compensations may not undo external reality exactly. **Use when:** At-least-once messaging drives service state changes.
 
 ## 17. Interview discussion prompts
 

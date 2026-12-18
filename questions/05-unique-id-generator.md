@@ -173,6 +173,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Snowflake-style ID generation
+
+A Snowflake ID packs time and machine identity into one integer, with a sequence counter for multiple IDs created by one machine in the same time unit.
+
+**Workflow:** (1) Read the current millisecond timestamp relative to a custom epoch. (2) Combine timestamp bits with region/datacenter and worker ID bits. (3) Increment a local sequence for IDs in that millisecond. (4) When the sequence is exhausted, wait for the next millisecond; reject/fence a clock that moved backward.
+
+**Pros:** Fast, decentralized, sortable by time, no per-ID database round trip. **Cons:** Clock drift and worker-ID reuse can create collisions; bit allocation limits time horizon, regions, workers, or per-ms volume. **Use when:** Services need high-throughput unique IDs with approximate time ordering.
+
+### 2. Range leasing
+
+A coordinator can reserve blocks of numbers for workers rather than allocate each ID centrally.
+
+**Workflow:** (1) Worker requests a range. (2) The allocator transactionally advances a global high-water mark and gives the worker a fenced lease. (3) Worker issues IDs locally from the range. (4) An expired or restarted worker never reuses a range already assigned.
+
+**Pros:** Low coordination overhead per ID and simple uniqueness reasoning. **Cons:** Gaps are normal; allocator and lease recovery need care. **Use when:** Sequential IDs are desired and gaps are acceptable.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes globally unique IDs faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -283,24 +301,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Snowflake-style ID generation
-
-A Snowflake ID packs time and machine identity into one integer, with a sequence counter for multiple IDs created by one machine in the same time unit.
-
-**Workflow:** (1) Read the current millisecond timestamp relative to a custom epoch. (2) Combine timestamp bits with region/datacenter and worker ID bits. (3) Increment a local sequence for IDs in that millisecond. (4) When the sequence is exhausted, wait for the next millisecond; reject/fence a clock that moved backward.
-
-**Pros:** Fast, decentralized, sortable by time, no per-ID database round trip. **Cons:** Clock drift and worker-ID reuse can create collisions; bit allocation limits time horizon, regions, workers, or per-ms volume. **Use when:** Services need high-throughput unique IDs with approximate time ordering.
-
-### 2. Range leasing
-
-A coordinator can reserve blocks of numbers for workers rather than allocate each ID centrally.
-
-**Workflow:** (1) Worker requests a range. (2) The allocator transactionally advances a global high-water mark and gives the worker a fenced lease. (3) Worker issues IDs locally from the range. (4) An expired or restarted worker never reuses a range already assigned.
-
-**Pros:** Low coordination overhead per ID and simple uniqueness reasoning. **Cons:** Gaps are normal; allocator and lease recovery need care. **Use when:** Sequential IDs are desired and gaps are acceptable.
 
 ## 17. Interview discussion prompts
 

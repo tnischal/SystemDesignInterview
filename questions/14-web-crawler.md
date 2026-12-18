@@ -181,6 +181,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Host-aware frontier scheduling
+
+A crawler must fetch efficiently without overwhelming one website. The frontier is a priority queue of URLs grouped by host.
+
+**Workflow:** (1) Normalize and deduplicate discovered URLs. (2) Put each URL into its host queue with priority and next-eligible time. (3) A scheduler leases only a small number per host and enforces `robots.txt` plus crawl delay. (4) On response, schedule retries/backoff or a future refresh.
+
+**Pros:** Scales across workers while respecting site politeness. **Cons:** Hot hosts and slow sites can create queue imbalance; robots rules may change. **Use when:** Crawling many domains under politeness requirements.
+
+### 2. URL deduplication with hashes and Bloom filters
+
+A Bloom filter quickly answers “possibly seen” or “definitely not seen” using compact memory.
+
+**Workflow:** (1) Canonicalize URL and hash it. (2) Check Bloom filter; a definite miss can proceed to durable lookup. (3) Confirm possible matches in the authoritative seen-URL store. (4) Insert into both durable store and Bloom filter after acceptance.
+
+**Pros:** Greatly reduces random database reads. **Cons:** False positives are possible and bits cannot prove a URL exists. **Use when:** The URL corpus is huge and duplicate discoveries are common.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes web documents faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -291,24 +309,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Host-aware frontier scheduling
-
-A crawler must fetch efficiently without overwhelming one website. The frontier is a priority queue of URLs grouped by host.
-
-**Workflow:** (1) Normalize and deduplicate discovered URLs. (2) Put each URL into its host queue with priority and next-eligible time. (3) A scheduler leases only a small number per host and enforces `robots.txt` plus crawl delay. (4) On response, schedule retries/backoff or a future refresh.
-
-**Pros:** Scales across workers while respecting site politeness. **Cons:** Hot hosts and slow sites can create queue imbalance; robots rules may change. **Use when:** Crawling many domains under politeness requirements.
-
-### 2. URL deduplication with hashes and Bloom filters
-
-A Bloom filter quickly answers “possibly seen” or “definitely not seen” using compact memory.
-
-**Workflow:** (1) Canonicalize URL and hash it. (2) Check Bloom filter; a definite miss can proceed to durable lookup. (3) Confirm possible matches in the authoritative seen-URL store. (4) Insert into both durable store and Bloom filter after acceptance.
-
-**Pros:** Greatly reduces random database reads. **Cons:** False positives are possible and bits cannot prove a URL exists. **Use when:** The URL corpus is huge and duplicate discoveries are common.
 
 ## 17. Interview discussion prompts
 

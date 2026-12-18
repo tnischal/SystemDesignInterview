@@ -182,6 +182,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Time-series aggregation and downsampling
+
+Metrics contain many timestamped samples. Older data can be summarized to reduce storage while keeping trend queries useful.
+
+**Workflow:** (1) Group samples by series and time bucket. (2) Compute appropriate aggregates such as min/max/sum/count or histogram buckets. (3) Store coarse rollups for older periods. (4) Query the finest resolution available for the selected time range.
+
+**Pros:** Large storage and query savings. **Cons:** Aggregates lose raw detail; averages alone hide spikes, so preserve min/max/count or histograms. **Use when:** Dashboards query months or years of metric history.
+
+### 2. Windowed alert evaluation with hysteresis
+
+Alerts evaluate a metric over a time window rather than paging on one noisy sample. Hysteresis prevents rapid flip-flopping.
+
+**Workflow:** (1) Evaluate rule over recent samples and minimum data coverage. (2) Trigger only after threshold is breached for a configured duration. (3) Keep alert firing until a lower recovery threshold or hold period is met. (4) Deduplicate by rule and labels before notifying.
+
+**Pros:** Reduces false alarms and alert storms. **Cons:** Adds detection delay and requires good missing-data behavior. **Use when:** Metrics are noisy or sampled intermittently.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes time-series measurements faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -292,24 +310,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Time-series aggregation and downsampling
-
-Metrics contain many timestamped samples. Older data can be summarized to reduce storage while keeping trend queries useful.
-
-**Workflow:** (1) Group samples by series and time bucket. (2) Compute appropriate aggregates such as min/max/sum/count or histogram buckets. (3) Store coarse rollups for older periods. (4) Query the finest resolution available for the selected time range.
-
-**Pros:** Large storage and query savings. **Cons:** Aggregates lose raw detail; averages alone hide spikes, so preserve min/max/count or histograms. **Use when:** Dashboards query months or years of metric history.
-
-### 2. Windowed alert evaluation with hysteresis
-
-Alerts evaluate a metric over a time window rather than paging on one noisy sample. Hysteresis prevents rapid flip-flopping.
-
-**Workflow:** (1) Evaluate rule over recent samples and minimum data coverage. (2) Trigger only after threshold is breached for a configured duration. (3) Keep alert firing until a lower recovery threshold or hold period is met. (4) Deduplicate by rule and labels before notifying.
-
-**Pros:** Reduces false alarms and alert storms. **Cons:** Adds detection delay and requires good missing-data behavior. **Use when:** Metrics are noisy or sampled intermittently.
 
 ## 17. Interview discussion prompts
 

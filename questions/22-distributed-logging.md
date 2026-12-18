@@ -181,6 +181,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Time partitioning and immutable segments
+
+Logs are naturally ordered by event time. Grouping them into time segments makes search and retention cheaper.
+
+**Workflow:** (1) Collect and normalize event timestamps. (2) Append to a tenant/service/time partition. (3) Close a segment after size/time threshold and build field indexes. (4) Query only segments overlapping the requested time range; expire old segments by policy.
+
+**Pros:** Fast time-bounded searches and simple retention. **Cons:** Late events and skewed tenants create extra segments or hot shards. **Use when:** Most log queries specify a time range.
+
+### 2. Inverted indexing
+
+An inverted index maps a term/value to documents or log records containing it.
+
+**Workflow:** (1) Parse a log into fields and tokens. (2) Add each indexed token to a posting list with record/segment location. (3) Query terms to retrieve candidate records. (4) Intersect/filter candidates and fetch original records from the segment.
+
+**Pros:** Fast field and text search. **Cons:** Indexing consumes storage/CPU; high-cardinality fields explode index size. **Use when:** Interactive search needs filters across structured logs.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes application log events faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -291,24 +309,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Time partitioning and immutable segments
-
-Logs are naturally ordered by event time. Grouping them into time segments makes search and retention cheaper.
-
-**Workflow:** (1) Collect and normalize event timestamps. (2) Append to a tenant/service/time partition. (3) Close a segment after size/time threshold and build field indexes. (4) Query only segments overlapping the requested time range; expire old segments by policy.
-
-**Pros:** Fast time-bounded searches and simple retention. **Cons:** Late events and skewed tenants create extra segments or hot shards. **Use when:** Most log queries specify a time range.
-
-### 2. Inverted indexing
-
-An inverted index maps a term/value to documents or log records containing it.
-
-**Workflow:** (1) Parse a log into fields and tokens. (2) Add each indexed token to a posting list with record/segment location. (3) Query terms to retrieve candidate records. (4) Intersect/filter candidates and fetch original records from the segment.
-
-**Pros:** Fast field and text search. **Cons:** Indexing consumes storage/CPU; high-cardinality fields explode index size. **Use when:** Interactive search needs filters across structured logs.
 
 ## 17. Interview discussion prompts
 

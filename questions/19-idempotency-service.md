@@ -170,6 +170,18 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### Idempotency-key state machine
+
+The core algorithm is a durable state machine keyed by `(tenant, idempotency_key)`.
+
+**Workflow:** (1) Canonicalize the operation and hash its request body. (2) Atomically insert an `IN_PROGRESS` row; a uniqueness constraint elects one request as owner. (3) If the key exists, compare request hash: mismatch is a client error; in-progress returns retry/wait status; complete replays stored response. (4) The owner performs the side effect and stores terminal response before marking complete. (5) A lease/fencing token prevents a timed-out old owner from overwriting a newer attempt.
+
+**Pros:** Safely handles retries and concurrent duplicate requests. **Cons:** Requires durable retention, request canonicalization, and recovery for stuck in-progress records. **Use when:** A mutation may be retried after timeout or network failure.
+
+**Interview warning:** Idempotency is not “ignore every repeated key.” The same key with a different payload must be rejected, and an operation must not be acknowledged complete before its result is durable.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes idempotency records faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -280,18 +292,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### Idempotency-key state machine
-
-The core algorithm is a durable state machine keyed by `(tenant, idempotency_key)`.
-
-**Workflow:** (1) Canonicalize the operation and hash its request body. (2) Atomically insert an `IN_PROGRESS` row; a uniqueness constraint elects one request as owner. (3) If the key exists, compare request hash: mismatch is a client error; in-progress returns retry/wait status; complete replays stored response. (4) The owner performs the side effect and stores terminal response before marking complete. (5) A lease/fencing token prevents a timed-out old owner from overwriting a newer attempt.
-
-**Pros:** Safely handles retries and concurrent duplicate requests. **Cons:** Requires durable retention, request canonicalization, and recovery for stuck in-progress records. **Use when:** A mutation may be retried after timeout or network failure.
-
-**Interview warning:** Idempotency is not “ignore every repeated key.” The same key with a different payload must be rejected, and an operation must not be acknowledged complete before its result is durable.
 
 ## 17. Interview discussion prompts
 

@@ -190,6 +190,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Content-addressed chunking and deduplication
+
+Large files are split into chunks. A cryptographic hash identifies each chunk by its content, so identical chunks need not be uploaded twice.
+
+**Workflow:** (1) Client splits file using fixed or content-defined chunk boundaries. (2) It hashes each chunk. (3) Server checks whether each hash already exists and requests only missing chunks. (4) A version manifest stores the ordered chunk hashes; reference counts protect shared chunks from premature deletion.
+
+**Pros:** Resumable uploads and storage/bandwidth savings. **Cons:** Hash-index lookups, reference management, and chunk-boundary changes add complexity; hashes must not reveal private data. **Use when:** Large files have repeated content or frequent small edits.
+
+### 2. Cursor-based change synchronization
+
+Clients should ask for changes after a durable sequence, not repeatedly download the whole directory.
+
+**Workflow:** (1) Each committed file change appends a monotonic user/account journal sequence. (2) Client sends its last cursor. (3) Server returns the next bounded page and a new cursor. (4) Client applies changes idempotently and requests the next page.
+
+**Pros:** Efficient incremental sync and resumability. **Cons:** Deletions need tombstones; concurrent edits need explicit conflict policy. **Use when:** Many devices keep local state synchronized.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes files and folders faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -300,24 +318,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Content-addressed chunking and deduplication
-
-Large files are split into chunks. A cryptographic hash identifies each chunk by its content, so identical chunks need not be uploaded twice.
-
-**Workflow:** (1) Client splits file using fixed or content-defined chunk boundaries. (2) It hashes each chunk. (3) Server checks whether each hash already exists and requests only missing chunks. (4) A version manifest stores the ordered chunk hashes; reference counts protect shared chunks from premature deletion.
-
-**Pros:** Resumable uploads and storage/bandwidth savings. **Cons:** Hash-index lookups, reference management, and chunk-boundary changes add complexity; hashes must not reveal private data. **Use when:** Large files have repeated content or frequent small edits.
-
-### 2. Cursor-based change synchronization
-
-Clients should ask for changes after a durable sequence, not repeatedly download the whole directory.
-
-**Workflow:** (1) Each committed file change appends a monotonic user/account journal sequence. (2) Client sends its last cursor. (3) Server returns the next bounded page and a new cursor. (4) Client applies changes idempotently and requests the next page.
-
-**Pros:** Efficient incremental sync and resumability. **Cons:** Deletions need tombstones; concurrent edits need explicit conflict policy. **Use when:** Many devices keep local state synchronized.
 
 ## 17. Interview discussion prompts
 

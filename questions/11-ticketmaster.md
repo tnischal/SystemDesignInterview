@@ -183,6 +183,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Conditional seat reservation with a lease
+
+A seat can be sold once. A reservation briefly holds it while payment is completed.
+
+**Workflow:** (1) Read the seat version/state. (2) Atomically update only if state is `AVAILABLE` and version matches, assigning a reservation ID and expiry. (3) Charge payment while the lease is valid. (4) Commit to `SOLD` on payment success or release to `AVAILABLE` after failure/expiry.
+
+**Pros:** Database condition guarantees one winner under concurrent requests. **Cons:** Lock/lease expiration, payment latency, and cleanup are complex. **Use when:** Scarce inventory must never be oversold.
+
+### 2. Virtual waiting room
+
+A queue controls admission before users reach a hot inventory service.
+
+**Workflow:** (1) Users receive signed queue tokens. (2) Admission workers let a fixed rate of tokens through. (3) Tokens expire and are bound to a session/event. (4) Inventory APIs still enforce their own seat transaction rules.
+
+**Pros:** Protects services from traffic spikes and bot surges. **Cons:** Queueing increases user wait and does not replace correct inventory locking. **Use when:** An event launch creates an extreme, short-lived spike.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes event seats faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -293,24 +311,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Conditional seat reservation with a lease
-
-A seat can be sold once. A reservation briefly holds it while payment is completed.
-
-**Workflow:** (1) Read the seat version/state. (2) Atomically update only if state is `AVAILABLE` and version matches, assigning a reservation ID and expiry. (3) Charge payment while the lease is valid. (4) Commit to `SOLD` on payment success or release to `AVAILABLE` after failure/expiry.
-
-**Pros:** Database condition guarantees one winner under concurrent requests. **Cons:** Lock/lease expiration, payment latency, and cleanup are complex. **Use when:** Scarce inventory must never be oversold.
-
-### 2. Virtual waiting room
-
-A queue controls admission before users reach a hot inventory service.
-
-**Workflow:** (1) Users receive signed queue tokens. (2) Admission workers let a fixed rate of tokens through. (3) Tokens expire and are bound to a session/event. (4) Inventory APIs still enforce their own seat transaction rules.
-
-**Pros:** Protects services from traffic spikes and bot surges. **Cons:** Queueing increases user wait and does not replace correct inventory locking. **Use when:** An event launch creates an extreme, short-lived spike.
 
 ## 17. Interview discussion prompts
 

@@ -180,6 +180,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Lease-based worker claiming
+
+Workers need to claim scheduled runs without two workers executing the same task as owner.
+
+**Workflow:** (1) Scheduler selects due jobs with a database/queue claim. (2) Worker atomically sets owner, lease expiry, and increasing fencing token. (3) Worker periodically renews while executing. (4) A new worker may claim after expiry, but downstream writes reject older fencing tokens.
+
+**Pros:** Recovers from worker crashes and avoids permanent locks. **Cons:** Long pauses can outlive a lease; side effects must be idempotent/fenced. **Use when:** Jobs run across a distributed worker pool.
+
+### 2. Exponential retry with dead-lettering
+
+Retry transient errors with increasing delays, but stop retrying poison jobs forever.
+
+**Workflow:** (1) Classify failure. (2) Schedule attempt `n+1` after capped exponential delay plus jitter. (3) Preserve original job ID and idempotency token. (4) After attempt/time limit, move to DLQ and alert with a replay path.
+
+**Pros:** Absorbs temporary outages without overwhelming services. **Cons:** Delays completion and requires operators to handle DLQ. **Use when:** Tasks call unstable external systems or may fail transiently.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes scheduled jobs and runs faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -290,24 +308,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Lease-based worker claiming
-
-Workers need to claim scheduled runs without two workers executing the same task as owner.
-
-**Workflow:** (1) Scheduler selects due jobs with a database/queue claim. (2) Worker atomically sets owner, lease expiry, and increasing fencing token. (3) Worker periodically renews while executing. (4) A new worker may claim after expiry, but downstream writes reject older fencing tokens.
-
-**Pros:** Recovers from worker crashes and avoids permanent locks. **Cons:** Long pauses can outlive a lease; side effects must be idempotent/fenced. **Use when:** Jobs run across a distributed worker pool.
-
-### 2. Exponential retry with dead-lettering
-
-Retry transient errors with increasing delays, but stop retrying poison jobs forever.
-
-**Workflow:** (1) Classify failure. (2) Schedule attempt `n+1` after capped exponential delay plus jitter. (3) Preserve original job ID and idempotency token. (4) After attempt/time limit, move to DLQ and alert with a replay path.
-
-**Pros:** Absorbs temporary outages without overwhelming services. **Cons:** Delays completion and requires operators to handle DLQ. **Use when:** Tasks call unstable external systems or may fail transiently.
 
 ## 17. Interview discussion prompts
 

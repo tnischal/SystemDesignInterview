@@ -180,6 +180,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Trie prefix lookup
+
+A trie stores terms by character path. Walking the characters in a prefix leads directly to candidate completions.
+
+**Workflow:** (1) Normalize query and locale. (2) Traverse one trie edge per character. (3) At the prefix node, retrieve its precomputed top suggestions. (4) Filter moderation and personalize/rerank the small candidate list.
+
+**Pros:** Lookup time is tied to prefix length and is fast. **Cons:** A full in-memory trie consumes memory and must be rebuilt or compacted; Unicode normalization matters. **Use when:** Low-latency prefix completion is more important than arbitrary full-text search.
+
+### 2. Top-K ranking
+
+Do not rank every matching term for every keystroke. Precompute a small candidate list per prefix and rerank a bounded set.
+
+**Workflow:** (1) Offline/streaming jobs aggregate popularity and freshness. (2) Build top-K entries per locale/prefix. (3) At request time, load candidates and apply personalization/safety filters. (4) Return only the best few results.
+
+**Pros:** Predictable latency and bounded work. **Cons:** Precomputed results can lag trends and rare personalized terms may be omitted. **Use when:** Search-as-you-type must answer in tens of milliseconds.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes prefix suggestions faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -290,24 +308,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Trie prefix lookup
-
-A trie stores terms by character path. Walking the characters in a prefix leads directly to candidate completions.
-
-**Workflow:** (1) Normalize query and locale. (2) Traverse one trie edge per character. (3) At the prefix node, retrieve its precomputed top suggestions. (4) Filter moderation and personalize/rerank the small candidate list.
-
-**Pros:** Lookup time is tied to prefix length and is fast. **Cons:** A full in-memory trie consumes memory and must be rebuilt or compacted; Unicode normalization matters. **Use when:** Low-latency prefix completion is more important than arbitrary full-text search.
-
-### 2. Top-K ranking
-
-Do not rank every matching term for every keystroke. Precompute a small candidate list per prefix and rerank a bounded set.
-
-**Workflow:** (1) Offline/streaming jobs aggregate popularity and freshness. (2) Build top-K entries per locale/prefix. (3) At request time, load candidates and apply personalization/safety filters. (4) Return only the best few results.
-
-**Pros:** Predictable latency and bounded work. **Cons:** Precomputed results can lag trends and rare personalized terms may be omitted. **Use when:** Search-as-you-type must answer in tens of milliseconds.
 
 ## 17. Interview discussion prompts
 

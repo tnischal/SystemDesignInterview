@@ -185,6 +185,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Asynchronous transcoding DAG
+
+A video cannot be played efficiently on every device directly from the original upload. A directed acyclic graph (DAG) describes independent processing tasks and their dependencies.
+
+**Workflow:** (1) Validate and persist the upload. (2) Create jobs for probing, thumbnail extraction, and each codec/resolution. (3) Run independent jobs in parallel and retry failed tasks from their inputs. (4) Publish a manifest only after required renditions are ready.
+
+**Pros:** Parallel work improves throughput; failed renditions can be retried independently. **Cons:** Transcoding is compute-heavy and produces many objects; orchestration and partial completion need tracking. **Use when:** Media must be converted into multiple playback formats.
+
+### 2. Adaptive bitrate selection
+
+HLS/DASH manifests offer several segment qualities. The player chooses quality based on estimated bandwidth and buffer health.
+
+**Workflow:** (1) Player downloads a small segment and measures throughput. (2) It compares throughput with rendition bitrates and safety margin. (3) It chooses a quality that is likely to finish before the playback buffer empties. (4) It increases/decreases quality as network conditions change.
+
+**Pros:** Playback adapts to varied devices and networks, reducing stalls. **Cons:** Quality can oscillate; estimates lag sudden bandwidth changes. **Use when:** Streaming video over variable networks.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes video objects faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -295,24 +313,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Asynchronous transcoding DAG
-
-A video cannot be played efficiently on every device directly from the original upload. A directed acyclic graph (DAG) describes independent processing tasks and their dependencies.
-
-**Workflow:** (1) Validate and persist the upload. (2) Create jobs for probing, thumbnail extraction, and each codec/resolution. (3) Run independent jobs in parallel and retry failed tasks from their inputs. (4) Publish a manifest only after required renditions are ready.
-
-**Pros:** Parallel work improves throughput; failed renditions can be retried independently. **Cons:** Transcoding is compute-heavy and produces many objects; orchestration and partial completion need tracking. **Use when:** Media must be converted into multiple playback formats.
-
-### 2. Adaptive bitrate selection
-
-HLS/DASH manifests offer several segment qualities. The player chooses quality based on estimated bandwidth and buffer health.
-
-**Workflow:** (1) Player downloads a small segment and measures throughput. (2) It compares throughput with rendition bitrates and safety margin. (3) It chooses a quality that is likely to finish before the playback buffer empties. (4) It increases/decreases quality as network conditions change.
-
-**Pros:** Playback adapts to varied devices and networks, reducing stalls. **Cons:** Quality can oscillate; estimates lag sudden bandwidth changes. **Use when:** Streaming video over variable networks.
 
 ## 17. Interview discussion prompts
 

@@ -185,6 +185,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Order lifecycle state machine
+
+A state machine explicitly lists allowed order states and transitions, preventing impossible updates such as shipping a cancelled order.
+
+**Workflow:** (1) Define states such as `PENDING_PAYMENT`, `PAID`, `FULFILLING`, `SHIPPED`, `CANCELLED`. (2) Every command checks current state/version. (3) A transaction writes the new state and an order event/outbox row. (4) Consumers perform inventory, payment, and shipping steps and return events.
+
+**Pros:** Clear rules, audit history, and recovery. **Cons:** Cross-service progress is eventual; new states require migration and consumer compatibility. **Use when:** A business object has a multi-step lifecycle.
+
+### 2. Saga with compensating actions
+
+A saga is a series of local transactions across services. If a later step fails, earlier actions are compensated rather than rolled back globally.
+
+**Workflow:** (1) Reserve stock. (2) Capture payment. (3) Create shipment. (4) If shipment fails permanently, release/cancel the reservation and refund payment, recording each result.
+
+**Pros:** Avoids distributed database transactions and scales services independently. **Cons:** Compensation may not perfectly undo real-world actions; temporary inconsistency is visible. **Use when:** An order coordinates several independent systems.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes orders and lifecycle changes faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -295,24 +313,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Order lifecycle state machine
-
-A state machine explicitly lists allowed order states and transitions, preventing impossible updates such as shipping a cancelled order.
-
-**Workflow:** (1) Define states such as `PENDING_PAYMENT`, `PAID`, `FULFILLING`, `SHIPPED`, `CANCELLED`. (2) Every command checks current state/version. (3) A transaction writes the new state and an order event/outbox row. (4) Consumers perform inventory, payment, and shipping steps and return events.
-
-**Pros:** Clear rules, audit history, and recovery. **Cons:** Cross-service progress is eventual; new states require migration and consumer compatibility. **Use when:** A business object has a multi-step lifecycle.
-
-### 2. Saga with compensating actions
-
-A saga is a series of local transactions across services. If a later step fails, earlier actions are compensated rather than rolled back globally.
-
-**Workflow:** (1) Reserve stock. (2) Capture payment. (3) Create shipment. (4) If shipment fails permanently, release/cancel the reservation and refund payment, recording each result.
-
-**Pros:** Avoids distributed database transactions and scales services independently. **Cons:** Compensation may not perfectly undo real-world actions; temporary inconsistency is visible. **Use when:** An order coordinates several independent systems.
 
 ## 17. Interview discussion prompts
 

@@ -185,6 +185,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Atomic reservation with compare-and-set
+
+A stock reservation must not allow two checkouts to consume the same last item. A conditional update makes the check and decrement one indivisible database operation.
+
+**Workflow:** (1) Read or attempt an update for `(sku, location)`. (2) Execute `UPDATE ... SET reserved = reserved + q WHERE on_hand - reserved >= q AND version = expected_version`. (3) If one row changed, insert a reservation and ledger event in the same transaction. (4) If zero rows changed, reload and return unavailable/retry.
+
+**Pros:** Prevents overselling under races. **Cons:** Popular SKUs create row contention; clients need bounded retries. **Use when:** Inventory is a correctness-critical quantity.
+
+### 2. Expiring reservations and compensating release
+
+A reservation is temporary until payment or fulfillment succeeds.
+
+**Workflow:** (1) Create reservation with expiration. (2) Payment success transitions it to committed/sold. (3) A sweeper finds expired pending reservations in batches. (4) It conditionally releases reserved quantity and appends a ledger event exactly once.
+
+**Pros:** Prevents abandoned carts from holding stock forever. **Cons:** Sweeper lag means stock is briefly unavailable; idempotency is needed on release. **Use when:** Checkout spans user interaction or payment processing.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes stock and reservations faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -295,24 +313,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Atomic reservation with compare-and-set
-
-A stock reservation must not allow two checkouts to consume the same last item. A conditional update makes the check and decrement one indivisible database operation.
-
-**Workflow:** (1) Read or attempt an update for `(sku, location)`. (2) Execute `UPDATE ... SET reserved = reserved + q WHERE on_hand - reserved >= q AND version = expected_version`. (3) If one row changed, insert a reservation and ledger event in the same transaction. (4) If zero rows changed, reload and return unavailable/retry.
-
-**Pros:** Prevents overselling under races. **Cons:** Popular SKUs create row contention; clients need bounded retries. **Use when:** Inventory is a correctness-critical quantity.
-
-### 2. Expiring reservations and compensating release
-
-A reservation is temporary until payment or fulfillment succeeds.
-
-**Workflow:** (1) Create reservation with expiration. (2) Payment success transitions it to committed/sold. (3) A sweeper finds expired pending reservations in batches. (4) It conditionally releases reserved quantity and appends a ledger event exactly once.
-
-**Pros:** Prevents abandoned carts from holding stock forever. **Cons:** Sweeper lag means stock is briefly unavailable; idempotency is needed on release. **Use when:** Checkout spans user interaction or payment processing.
 
 ## 17. Interview discussion prompts
 

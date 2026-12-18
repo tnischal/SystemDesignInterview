@@ -182,6 +182,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Route matching by specificity
+
+A gateway may have many route patterns. It should choose the most specific valid route predictably.
+
+**Workflow:** (1) Normalize host, path, and method. (2) Find matching exact and parameterized routes. (3) Select the highest-priority/specificity match. (4) Apply authentication, quotas, transforms, and upstream policy before forwarding.
+
+**Pros:** Central policy and consistent routing. **Cons:** Ambiguous patterns and large route tables can create errors or slow lookups. **Use when:** Many APIs share one entry point and governance layer.
+
+### 2. Circuit breaker
+
+A circuit breaker temporarily stops calls to a failing backend so the gateway does not amplify an outage.
+
+**Workflow:** (1) Count failures/timeouts in a rolling interval. (2) Open the circuit after a threshold and return a controlled error/fallback. (3) After a cooldown, allow a small half-open probe. (4) Close on success or reopen on failure.
+
+**Pros:** Protects backend capacity and reduces cascading failures. **Cons:** Thresholds can trip too early or recover slowly; it does not fix the dependency. **Use when:** Gateway calls remote services with latency or failure risk.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes gateway policies and routes faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -292,24 +310,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Route matching by specificity
-
-A gateway may have many route patterns. It should choose the most specific valid route predictably.
-
-**Workflow:** (1) Normalize host, path, and method. (2) Find matching exact and parameterized routes. (3) Select the highest-priority/specificity match. (4) Apply authentication, quotas, transforms, and upstream policy before forwarding.
-
-**Pros:** Central policy and consistent routing. **Cons:** Ambiguous patterns and large route tables can create errors or slow lookups. **Use when:** Many APIs share one entry point and governance layer.
-
-### 2. Circuit breaker
-
-A circuit breaker temporarily stops calls to a failing backend so the gateway does not amplify an outage.
-
-**Workflow:** (1) Count failures/timeouts in a rolling interval. (2) Open the circuit after a threshold and return a controlled error/fallback. (3) After a cooldown, allow a small half-open probe. (4) Close on success or reopen on failure.
-
-**Pros:** Protects backend capacity and reduces cascading failures. **Cons:** Thresholds can trip too early or recover slowly; it does not fix the dependency. **Use when:** Gateway calls remote services with latency or failure risk.
 
 ## 17. Interview discussion prompts
 

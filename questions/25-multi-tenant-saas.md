@@ -187,6 +187,24 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 This separation matters: the request path protects correctness and returns a response quickly, while queues and workers absorb slow or retryable downstream work. A failure in a worker or provider should not silently lose or duplicate the original operation; the outbox, event log, idempotency record, or reconciliation job becomes the recovery path.
 
 
+## Algorithms to explain in an interview
+
+### 1. Tenant-aware shard routing
+
+Every request carries a verified tenant ID. A routing function maps that tenant to a shared shard or dedicated database.
+
+**Workflow:** (1) Authenticate user and derive tenant from trusted claims, not an arbitrary body field. (2) Resolve tenant's region, tier, and shard assignment from a versioned catalog. (3) Attach tenant ID to every query, cache key, and event. (4) Move tenants by dual-write/copy/checkpoint/cutover with a migration state.
+
+**Pros:** Shared shards are cost-efficient; large tenants can be isolated. **Cons:** Noisy neighbors and tenant moves require careful routing and migration. **Use when:** A SaaS product serves many customers with different size/compliance needs.
+
+### 2. Token-bucket quota enforcement
+
+A tenant quota limits sustained usage but can allow short bursts.
+
+**Workflow:** (1) Load the tenant's versioned quota policy. (2) Refill tokens based on elapsed time. (3) Atomically consume a token for the requested resource. (4) Reject with reset/retry metadata when empty and emit metering events.
+
+**Pros:** Predictable fairness and burst control. **Cons:** Cross-region counters may drift; per-tenant state can be large. **Use when:** Protecting shared services and enforcing subscription plans.
+
 ## 7. Caching strategy
 
 Caching is a copy of frequently used data placed closer to the request. It makes tenant resources faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
@@ -297,24 +315,6 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Push reduces read fan-out but raises write fan-out; pull or hybrid models improve hot-user resilience.
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
-
-## Algorithms to explain in an interview
-
-### 1. Tenant-aware shard routing
-
-Every request carries a verified tenant ID. A routing function maps that tenant to a shared shard or dedicated database.
-
-**Workflow:** (1) Authenticate user and derive tenant from trusted claims, not an arbitrary body field. (2) Resolve tenant's region, tier, and shard assignment from a versioned catalog. (3) Attach tenant ID to every query, cache key, and event. (4) Move tenants by dual-write/copy/checkpoint/cutover with a migration state.
-
-**Pros:** Shared shards are cost-efficient; large tenants can be isolated. **Cons:** Noisy neighbors and tenant moves require careful routing and migration. **Use when:** A SaaS product serves many customers with different size/compliance needs.
-
-### 2. Token-bucket quota enforcement
-
-A tenant quota limits sustained usage but can allow short bursts.
-
-**Workflow:** (1) Load the tenant's versioned quota policy. (2) Refill tokens based on elapsed time. (3) Atomically consume a token for the requested resource. (4) Reject with reset/retry metadata when empty and emit metering events.
-
-**Pros:** Predictable fairness and burst control. **Cons:** Cross-region counters may drift; per-tenant state can be large. **Use when:** Protecting shared services and enforcing subscription plans.
 
 ## 17. Interview discussion prompts
 
