@@ -6,19 +6,34 @@
 
 ## 1. Functional requirements
 
-- Web Crawler exposes a clear primary API and stable resource IDs.
-- It supports the core happy path and must handle users, mutations, reads, and operational management.
-- It emits events for audit, reconciliation, analytics, and downstream processing.
-- It supports pagination, filtering, expiration, cancellation, and safe retries.
+A functional requirement is something an authorized user or service can directly do. Before building Web Crawler, the system should define who initiates each action, what data it changes, and what result is returned.
+
+- The primary actor can create or update web documents and receive a stable resource ID.
+- The system can retrieve, list, search, filter, or cancel the resource by documented ownership and state rules.
+- Users and downstream services receive state changes, audit events, and an operation result; retries do not create duplicate outcomes.
+
 
 ## 2. Non-functional requirements
 
-- Target 99.99% read availability and 99.95% write availability across two or more regions.
-- P95 read latency below 100 ms and P95 mutation latency below 300 ms, excluding user networks or third-party providers.
-- No acknowledged mutation is silently lost; region loss is tolerated through replication and tested failover.
-- Horizontal scalability, tenant isolation, privacy controls, and end-to-end observability are mandatory.
+A non-functional requirement describes **how well** the system must behave rather than **what** it does. Web Crawler should be reliable enough that users do not notice partial failures and scalable enough that growth changes capacity, not correctness.
+
+
+- **Availability:** design for 99.99% read availability and 99.95% write availability across multiple regions and zones.
+
+- **Latency:** target sub-100 ms p95 reads and sub-300 ms p95 writes, excluding unavoidable external provider or network delays.
+
+- **Durability:** never report a successful mutation unless its durable state and event/outbox commit have been made safely.
+
+- **Scale:** use stateless services and partitioned state so traffic growth is handled by adding machines or shards.
+
+- **Safety:** isolate tenants and regions, provide least-privilege access, and degrade by serving a bounded stale or queued result.
+
+- **Recoverability:** define backups, replay, region failover, reconciliation, and runbooks for every critical dependency.
+
 
 ## 3. Back-of-the-envelope estimation
+
+Back-of-the-envelope estimation is a lightweight way to test whether the design is feasible. A developer makes a few visible assumptions, converts those assumptions into QPS and bytes, and uses the result to choose approximate caches, servers, shards, and storage tiers. The estimates below are illustrative, not confidential FAANG measurements.
 
 | Metric | Estimate |
 |---|---:|
@@ -89,6 +104,8 @@ For an interview, show the assumptions, one formula per line, and the final roun
 
 ## 4. API design
 
+An API is the public conversation between **a crawl scheduler** and the system. It should use resource-oriented URLs, stable IDs, explicit HTTP status codes, and a consistent error format. Create operations return a resource ID and current state; read operations support filtering and cursor pagination so they do not become expensive offset scans. The main endpoints for this design are:
+
 - `POST /v1/crawl-frontier/leases`
 - `POST /v1/crawl-frontier/{id}/complete`
 
@@ -96,6 +113,8 @@ For an interview, show the assumptions, one formula per line, and the final roun
 All mutations accept `Idempotency-Key`, return a stable resource ID, and expose an operation state. Collections use cursor pagination and return `trace_id`, rate-limit headers, and machine-readable errors.
 
 ## 5. Database schema design
+
+The database is a map of durable facts, not a place to hide every intermediate decision. Each table below should have a primary key, an ownership key, a version or timestamp, and only the fields needed by this domain. The schema also records state transitions and indexes fields that support real API queries. The important entities are:
 
 - `crawl_jobs(...)`
 - `frontier(host_hash,url_hash PK,...)`
@@ -106,6 +125,8 @@ All mutations accept `Idempotency-Key`, return a stable resource ID, and expose 
 Use UTC timestamps, monotonic versions, soft deletes for sensitive resources, append-only event tables, and outbox records. Sensitive values are encrypted or tokenized.
 
 ## 6. High-level architecture
+
+Think of the architecture as a pipeline. Requests enter through a regional edge and load balancers, then pass through stateless application services. Durable state is divided into partitioned databases, an event bus for asynchronous work, and object storage for large or inexpensive data. This keeps the most important services independent: if analytics or a downstream provider slows down, the core request path can continue or degrade safely.
 
 ```text
 Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
@@ -123,6 +144,8 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 7. Caching strategy
 
+Caching is a copy of frequently used data placed closer to the request. It makes web documents faster, but it can never become the hidden source of truth. A cache entry needs a key, a TTL, a tenant or regional scope, and a way to invalidate or replace it after a mutation. The core strategy is:
+
 - Cache hot resources and configuration in a regional Redis/edge layer; use TTL, schema/version keys, request coalescing, and stale-while-revalidate where reads tolerate it
 - Target cache hit ratio: **95%**.
 - Cache keys include tenant, region, resource, and schema version.
@@ -132,6 +155,8 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 8. Database indexing and sharding
 
+An index helps the database find rows without scanning every row. Sharding divides rows across multiple machines by a stable partition key. For web documents, the chosen key should place the same logical workload together and avoid a single “hot” tenant or identifier that sends all traffic to one shard. The practical rules are:
+
 - Partition by the dominant stable key, add composite indexes for API query shapes and keyset pagination, and keep hot range/key lookups out of cross-shard joins
 - Use composite indexes that match complete query predicates and keyset pagination.
 - Replica lag is bounded for reads; critical reads use primary or require confirmed lag.
@@ -140,6 +165,8 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 9. Load balancing
 
+A load balancer acts as a traffic director. It receives many requests and sends each request to a healthy service instance. It also removes unhealthy instances, spreads traffic across zones, and protects a regional deployment during deployments or failures. The core balancing decisions are:
+
 - DNS/edge routes traffic to the nearest healthy region; L7 routes services and retries safely.
 - L4 spreads connections across zones; health checks remove non-serving instances.
 - Weighted canary rollouts, zone-independent capacity, and automatic rollback are mandatory.
@@ -147,12 +174,16 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 10. Horizontal and vertical scaling
 
+Horizontal scaling means adding more machines; vertical scaling means making one machine larger. Stateless APIs and workers are usually horizontal because capacity can be added or removed freely. Databases, brokers, and consensus nodes require measured vertical or partitioned scaling because they own data. This design scales web documents as follows:
+
 - Horizontally scale stateless APIs, gateways, stream workers, caches, brokers, and replicas.
 - Vertically scale only identified leader/store bottlenecks using measured CPU, memory, IOPS, and network.
 - Preprovision for launch peaks, not only average CPU. Retain 30–50% incident capacity.
 - Partition or shard before a host becomes the availability and throughput ceiling.
 
 ## 11. Concurrency and consistency
+
+Concurrency means multiple clients may read or change the same state at the same time. Consistency defines whether every reader sees the latest committed result. Web Crawler should use strong consistency only for the operation whose correctness would be broken by a stale decision, while allowing lower latency views and analytics to lag. The concurrency model is:
 
 - Strong consistency protects mutations and resource invariants; fan-out, analytics, and provider outcomes remain asynchronous and reconciled
 - Mutations use compare-and-set or conditional writes with monotonically increasing versions.
@@ -162,6 +193,8 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 12. Failure handling and retries
 
+A distributed system must assume that processes, networks, providers, and regions fail. A retry is a second attempt after uncertainty: it should happen only for a likely transient failure and must never create a second business result. This design handles failure with bounded retries, backoff, isolation, and durable replay. The recovery flow is:
+
 - Retry transient failures with exponential backoff and full jitter, fence stale workers/leaders, send poison messages to a DLQ, and replay from durable state
 - Retry only transient failures with exponential backoff, full jitter, and bounded attempts.
 - Circuit breakers and bulkheads isolate provider/dependency failures; queues use DLQ and replay.
@@ -170,12 +203,16 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 13. Idempotency
 
+Idempotency means repeating the same mutation has the same business outcome as doing it once. It is essential because timeouts mean a client does not know whether its first request succeeded. A Crawl Scheduler sends an idempotency key, and the system stores whether the operation is in progress or finished before executing side effects. The rules are:
+
 - Scope idempotency keys by tenant, operation, and resource; retain them beyond the retry window.
 - Record in-progress state before side effects. Concurrent retries wait or receive in-flight status.
 - Replay only terminal responses and preserve original status, headers, and body.
 - Consumer events carry immutable IDs and outbox/send keys prevent duplicate external effects.
 
 ## 14. Monitoring and observability
+
+Monitoring answers what is happening now, while observability helps explain why it happened. Metrics show traffic and saturation, logs record event details, and distributed traces connect one request across every service. For web documents, operators need both system health and business health. The practical setup is:
 
 - RED metrics: request rate, error rate, and duration; add saturation, queue lag, retries, cache, and replica lag.
 - Propagate trace, span, region, tenant tier, and resource IDs across calls and event headers.
@@ -184,6 +221,8 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 
 ## 15. Security considerations
 
+Security is part of every request path, not a separate final step. A user or service must prove identity, receive only the permissions required for this resource, and keep sensitive data unreadable if storage or network links are compromised. Web Crawler should apply these controls:
+
 - Authenticate every service and user, authorize at tenant/resource scope, encrypt in transit and at rest, rotate secrets, and retain security audits
 - Least-privilege IAM/workload identity, network segmentation, short-lived credentials, and mTLS.
 - TLS in transit and encryption at rest; separate keys for regions or enterprise tenants when needed.
@@ -191,6 +230,8 @@ Global DNS -> edge/WAF/CDN -> regional L4/L7 load balancers
 - Security events are retained immutably and access controlled.
 
 ## 16. Bottlenecks and trade-offs
+
+Every design chooses among latency, cost, availability, consistency, and operational complexity. A solution that scales web documents will have one or more known pressure points, and the answer is to measure them before adding complexity. The main trade-offs are:
 
 - The dominant risks are hot partitions, stale caches, event/provider retries, regional failover, and cross-shard fan-out
 - Strict consistency improves correctness but raises latency and reduces partition tolerance; document exact boundaries.
