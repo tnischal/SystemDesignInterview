@@ -69,7 +69,7 @@ The calculations use exact scales in the estimate table. Keep the units consiste
    - Calculation: **256.0 KB/write × 69444 writes/sec × 8 bits/byte ÷ 1M** = **142222.2 Mbps**. Use peak write QPS with a safety factor for burst capacity.
 
 7. **Egress bandwidth**: convert average read QPS × read payload × 8 bits/byte.
-   - Calculation: **512.0 KB/read × 231481 reads/sec × 8 bits/byte ÷ 1M** = **948148.1 Mbps"**. For object/CDN-heavy systems, add the CDN-origin and large-file transfer separately.
+   - Calculation: **512.0 KB/read × 231481 reads/sec × 8 bits/byte ÷ 1M** = **948148.1 Mbps**. For object/CDN-heavy systems, add the CDN-origin and large-file transfer separately.
 
 8. **Cache memory**: retain a hot working set of approximately 0.5% of the high-volume daily payload, adjusted for hit rate, object metadata, and replica overhead.
    - Starting target: **5120 GB**. Then validate it against the 95% cache-hit design target and the actual hot-key distribution.
