@@ -44,6 +44,45 @@
 
 ---
 
+## 3. Detailed System Design Solutions
+
+The 30 detailed solutions use illustrative FAANG-style scale assumptions and cover the estimation and architecture checklist. [Browse the solution directory](questions/).
+
+| # | Solution |
+|---:|---|
+| 1 | [TinyURL / URL Shortener](questions/01-tinyurl-url-shortener.md) |
+| 2 | [Distributed Rate Limiter](questions/02-distributed-rate-limiter.md) |
+| 3 | [Notification System](questions/03-notification-system.md) |
+| 4 | [Distributed Cache](questions/04-distributed-cache.md) |
+| 5 | [Unique ID Generator](questions/05-unique-id-generator.md) |
+| 6 | [WhatsApp / Chat System](questions/06-whatsapp-chat.md) |
+| 7 | [YouTube](questions/07-youtube.md) |
+| 8 | [Instagram / News Feed](questions/08-instagram-news-feed.md) |
+| 9 | [Uber / Ride Matching](questions/09-uber-ride-matching.md) |
+| 10 | [Payment System](questions/10-payment-system.md) |
+| 11 | [Ticketmaster](questions/11-ticketmaster.md) |
+| 12 | [Dropbox / Google Drive](questions/12-dropbox-google-drive.md) |
+| 13 | [Search Autocomplete](questions/13-search-autocomplete.md) |
+| 14 | [Web Crawler](questions/14-web-crawler.md) |
+| 15 | [Distributed Message Queue](questions/15-distributed-message-queue.md) |
+| 16 | [Order Management System](questions/16-order-management.md) |
+| 17 | [Inventory Management System](questions/17-inventory-management.md) |
+| 18 | [API Gateway](questions/18-api-gateway.md) |
+| 19 | [Idempotency Service](questions/19-idempotency-service.md) |
+| 20 | [Job Scheduling System](questions/20-job-scheduling.md) |
+| 21 | [Audit Logging System](questions/21-audit-logging.md) |
+| 22 | [Distributed Logging System](questions/22-distributed-logging.md) |
+| 23 | [Metrics & Monitoring System](questions/23-metrics-monitoring.md) |
+| 24 | [File Upload Service](questions/24-file-upload.md) |
+| 25 | [Multi-Tenant SaaS Application](questions/25-multi-tenant-saas.md) |
+| 26 | [Authentication System](questions/26-authentication.md) |
+| 27 | [Workflow Engine](questions/27-workflow-engine.md) |
+| 28 | [Event-Driven Microservices System](questions/28-event-driven-microservices.md) |
+| 29 | [Distributed Locking Service](questions/29-distributed-locking.md) |
+| 30 | [Real-Time Analytics Pipeline](questions/30-real-time-analytics.md) |
+
+---
+
 ## 3. System Design Interview Checklist
 
 For each system design problem, cover:
