@@ -281,6 +281,18 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### Idempotency-key state machine
+
+The core algorithm is a durable state machine keyed by `(tenant, idempotency_key)`.
+
+**Workflow:** (1) Canonicalize the operation and hash its request body. (2) Atomically insert an `IN_PROGRESS` row; a uniqueness constraint elects one request as owner. (3) If the key exists, compare request hash: mismatch is a client error; in-progress returns retry/wait status; complete replays stored response. (4) The owner performs the side effect and stores terminal response before marking complete. (5) A lease/fencing token prevents a timed-out old owner from overwriting a newer attempt.
+
+**Pros:** Safely handles retries and concurrent duplicate requests. **Cons:** Requires durable retention, request canonicalization, and recovery for stuck in-progress records. **Use when:** A mutation may be retried after timeout or network failure.
+
+**Interview warning:** Idempotency is not “ignore every repeated key.” The same key with a different payload must be rejected, and an operation must not be acknowledged complete before its result is durable.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

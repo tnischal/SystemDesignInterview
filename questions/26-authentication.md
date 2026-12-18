@@ -294,6 +294,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Authorization Code with PKCE
+
+PKCE protects OAuth login when a public client cannot safely store a client secret, such as a mobile application.
+
+**Workflow:** (1) Client creates a random verifier and sends its hash as a challenge with the authorization request. (2) User authenticates and approves scopes; identity service returns a one-time code to the registered redirect URI. (3) Client exchanges the code plus original verifier. (4) Server verifies the verifier hash matches the challenge and then issues tokens.
+
+**Pros:** A stolen authorization code alone is insufficient to obtain tokens. **Cons:** Redirect URI, state, nonce, and verifier validation still need correct implementation. **Use when:** Native/mobile or SPA clients use OAuth/OIDC.
+
+### 2. Short-lived access token and rotating refresh token
+
+Access tokens are short-lived so APIs can validate them locally; refresh tokens allow sessions to continue without asking for credentials repeatedly.
+
+**Workflow:** (1) Issue a signed access token with audience, scope, and short expiry. (2) Store only a hash of the refresh token in durable session storage. (3) On refresh, rotate the token and invalidate the previous one. (4) Reuse detection revokes the token family/session.
+
+**Pros:** Low-latency local API validation and limited access-token exposure window. **Cons:** Revocation is not instant for self-contained access tokens; refresh-token storage and rotation are sensitive. **Use when:** Web/mobile sessions call multiple APIs.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

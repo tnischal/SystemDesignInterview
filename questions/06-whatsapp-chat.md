@@ -292,6 +292,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Per-conversation sequence assignment
+
+Messages in a conversation need a stable order even if many devices send simultaneously. Assign a sequence number at the conversation's partition/leader.
+
+**Workflow:** (1) Validate that the sender is a conversation member. (2) The partition atomically increments `last_sequence` and stores the message at that sequence. (3) Acknowledge only after the durable append. (4) Recipients read messages by sequence and deduplicate by `message_id`.
+
+**Pros:** Simple, deterministic order within a conversation. **Cons:** One very large group can become a hot partition; cross-conversation global ordering is not provided. **Use when:** Chat history must be ordered per room or conversation.
+
+### 2. Online fan-out and offline inbox
+
+Online recipients should receive messages immediately, while disconnected recipients need durable catch-up.
+
+**Workflow:** (1) Publish a message-created event keyed by conversation. (2) Fanout workers find current online device gateways and push the message. (3) For offline users, store a durable inbox/cursor rather than holding a live connection. (4) On reconnect, the device requests records after its last acknowledged sequence.
+
+**Pros:** Online delivery is fast and offline delivery is reliable. **Cons:** Groups with many members produce high write fanout; presence is approximate. **Use when:** A messaging system supports multiple devices and intermittent connectivity.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

@@ -286,6 +286,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Short-code allocation with Base62
+
+Base62 represents an integer using `0-9`, `a-z`, and `A-Z`. It creates compact URL-safe identifiers. A production system should avoid picking a random code without checking uniqueness; a collision could redirect a user to somebody else's link.
+
+**Workflow:** (1) A key-generation service reserves a unique numeric ID, often in batches so every link write does not wait on one central service. (2) The service converts the ID to Base62 by repeatedly dividing by 62 and recording each remainder as a character. (3) The new code and destination are inserted under a unique database constraint. (4) If the client supplied a custom alias, the database uniqueness constraint decides who wins; a duplicate returns a conflict.
+
+**Pros:** Short, URL-safe codes; predictable capacity; sequential ID allocation is fast. **Cons:** Sequential codes are guessable and can reveal creation volume; central ID allocation must be highly available; exposing raw sequence can enable enumeration. **Use when:** A short, unique public identifier is needed. Add randomization, access checks, or an opaque mapping if codes must not be enumerable.
+
+### 2. Cache-aside redirect lookup
+
+The redirect path is read-heavy, so it checks a fast cache before querying the link database. The cache is an optimization, not the authoritative URL mapping.
+
+**Workflow:** (1) Look up `url:{code}` in Redis/edge cache. (2) On hit, verify status/expiration and redirect. (3) On miss, load the row from the database, cache it only until the link's expiry, then redirect. (4) On disable/delete, invalidate the cache; short TTL bounds stale redirects if invalidation is delayed.
+
+**Pros:** Very low latency and fewer database reads. **Cons:** Cache misses and invalidation can cause extra reads or briefly stale links. **Use when:** Reads greatly outnumber writes and cached values can safely be short-lived.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

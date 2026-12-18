@@ -284,6 +284,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Lease-based lock with fencing token
+
+A lease grants ownership for a limited time. A fencing token is a monotonically increasing number that lets downstream systems reject a former owner after its lease expires.
+
+**Workflow:** (1) Client requests a named lock. (2) A consensus-backed store atomically grants a lease and increments token. (3) Owner renews before expiry. (4) Every protected write includes the token; resource accepts only tokens newer than the last accepted one. (5) Expired owners cannot write even if a paused process wakes up.
+
+**Pros:** Recovers from crashed owners and protects against stale clients. **Cons:** The protected resource must validate tokens; clocks/leases alone are not sufficient. **Use when:** A leader or worker coordinates access to a shared external resource.
+
+### 2. Quorum consensus for lock ownership
+
+A distributed lock service must not grant two owners during a network partition. A quorum replicates the lock state and agrees on one owner/epoch.
+
+**Workflow:** (1) Request reaches the current leader. (2) Leader proposes acquire/renew to a majority. (3) Majority commits one ordered state change. (4) Without quorum, service refuses or waits instead of granting conflicting ownership.
+
+**Pros:** Linearizable decisions despite node failures. **Cons:** Availability drops if a majority is unreachable; consensus adds latency. **Use when:** Lock correctness matters more than availability during partition.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

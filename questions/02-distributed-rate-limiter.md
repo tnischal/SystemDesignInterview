@@ -286,6 +286,52 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+A rate limiter decides whether a request may continue under a quota. The key (for example tenant + user + route) defines who shares a limit. The five common algorithms below make different trade-offs between memory, smoothness, and burst tolerance.
+
+### 1. Fixed-window counter
+
+Divide time into fixed buckets, such as each minute, and count requests in the current bucket.
+
+**Workflow:** (1) Calculate `window_id = floor(current_time / window_size)`. (2) Atomically increment the counter for `(limit_key, window_id)`. (3) Set its expiry slightly beyond the window. (4) Allow while count ≤ limit; otherwise reject and return reset time.
+
+**Pros:** Very simple, fast, and memory-efficient. **Cons:** Boundary burst: a client can use the full quota at the end of one window and again at the start of the next. **Use when:** Approximate quotas are sufficient and implementation simplicity matters, such as basic per-minute API quotas.
+
+### 2. Sliding-window log
+
+Keep the timestamp of every accepted request in the recent window and count timestamps that have not expired.
+
+**Workflow:** (1) Remove timestamps older than `now - window`. (2) Atomically count remaining timestamps. (3) Reject if count already reaches the limit. (4) Otherwise append the current timestamp and expire old entries.
+
+**Pros:** Very accurate; no fixed-window boundary burst. **Cons:** Stores one timestamp per request, so memory and atomic-operation cost are high at large traffic. **Use when:** Exact fairness matters for a relatively low-volume key, such as a sensitive login or expensive operation.
+
+### 3. Sliding-window counter
+
+Approximate a true sliding window using the current and previous fixed-window counters, weighted by how much of the previous window overlaps the rolling interval.
+
+**Workflow:** (1) Read current and previous bucket counts. (2) Compute `estimate = current_count + previous_count × (1 - elapsed_fraction)`. (3) Compare the estimate with the limit. (4) Atomically increment the current bucket for allowed requests.
+
+**Pros:** Smooths the boundary burst with much less memory than a log. **Cons:** It is an estimate; traffic distribution inside the previous bucket is assumed uniform. **Use when:** A good balance of accuracy and cost is needed for common API quotas.
+
+### 4. Token bucket
+
+A bucket holds tokens up to a maximum capacity. Each request consumes one token; tokens refill continuously at a configured rate.
+
+**Workflow:** (1) Read token count and last-update time. (2) Refill by `elapsed_time × refill_rate`, capped at bucket capacity. (3) If at least one token exists, subtract one and allow; otherwise reject or queue. (4) Save updated tokens and time atomically.
+
+**Pros:** Allows controlled bursts while keeping a long-term average rate; good for APIs and network traffic. **Cons:** Requires careful atomic updates and clock handling; many independent buckets consume state. **Use when:** Bursts are acceptable but sustained traffic must be capped. This is a common general-purpose choice.
+
+### 5. Leaky bucket
+
+Requests enter a queue that drains at a steady configured rate. An overflowing queue rejects new requests.
+
+**Workflow:** (1) Add an arriving request to the bounded queue. (2) A worker removes requests at a fixed pace. (3) If the queue is full, reject or shed the request. (4) Monitor queue delay so accepted requests do not wait indefinitely.
+
+**Pros:** Smooths bursts and produces a steady downstream rate. **Cons:** Adds queueing latency; a slow consumer can make requests stale; strict draining may be unfair without per-client queues. **Use when:** A downstream dependency needs a predictable rate, such as provider calls or batch processing.
+
+**How to choose:** Token bucket is a strong default for burst-tolerant APIs; sliding-window counter is good for smoother quotas; leaky bucket protects downstream systems with a steady work rate; fixed window is the cheapest approximation; sliding log is for precise low-volume limits. Distributed implementations need atomic updates (for example Redis scripts), a defined clock source, and an explicit fail-open/fail-closed policy.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

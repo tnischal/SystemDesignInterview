@@ -296,6 +296,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Order lifecycle state machine
+
+A state machine explicitly lists allowed order states and transitions, preventing impossible updates such as shipping a cancelled order.
+
+**Workflow:** (1) Define states such as `PENDING_PAYMENT`, `PAID`, `FULFILLING`, `SHIPPED`, `CANCELLED`. (2) Every command checks current state/version. (3) A transaction writes the new state and an order event/outbox row. (4) Consumers perform inventory, payment, and shipping steps and return events.
+
+**Pros:** Clear rules, audit history, and recovery. **Cons:** Cross-service progress is eventual; new states require migration and consumer compatibility. **Use when:** A business object has a multi-step lifecycle.
+
+### 2. Saga with compensating actions
+
+A saga is a series of local transactions across services. If a later step fails, earlier actions are compensated rather than rolled back globally.
+
+**Workflow:** (1) Reserve stock. (2) Capture payment. (3) Create shipment. (4) If shipment fails permanently, release/cancel the reservation and refund payment, recording each result.
+
+**Pros:** Avoids distributed database transactions and scales services independently. **Cons:** Compensation may not perfectly undo real-world actions; temporary inconsistency is visible. **Use when:** An order coordinates several independent systems.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

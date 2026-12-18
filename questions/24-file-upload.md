@@ -294,6 +294,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Resumable multipart upload
+
+Large files are sent in independent parts so a network interruption does not force the entire file to restart.
+
+**Workflow:** (1) Create an upload session with expected size and checksum. (2) Split bytes into numbered parts and upload each with a retryable part ID. (3) Store each part's ETag/checksum. (4) Complete only when the expected parts are present and final size/checksum validates.
+
+**Pros:** Parallel throughput and recovery from partial failures. **Cons:** Requires cleanup of abandoned parts and careful part ordering/completion. **Use when:** Files are large or clients have unreliable networks.
+
+### 2. Checksum verification
+
+A checksum confirms that uploaded bytes match what the client intended.
+
+**Workflow:** (1) Client calculates per-part and/or whole-object checksum. (2) Storage records checksum with each part. (3) Completion assembles parts and compares final checksum. (4) Mismatch leaves upload unpublishable and prompts retransmission.
+
+**Pros:** Detects corruption and wrong/missing chunks. **Cons:** Whole-file hashing can be CPU-heavy; checksums do not prove file safety. **Use when:** Integrity matters for file storage, backups, and media uploads.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

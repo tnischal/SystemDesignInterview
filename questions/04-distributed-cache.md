@@ -285,6 +285,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Consistent hashing for shard placement
+
+Consistent hashing maps both keys and cache nodes to a circular hash space. A key belongs to the next node clockwise. Virtual nodes give each physical server multiple positions on the ring.
+
+**Workflow:** (1) Hash each physical node several times to create virtual nodes. (2) Hash the cache key. (3) Walk clockwise to the first node and route the request there. (4) When a node joins/leaves, move only the keys between its neighboring ring positions.
+
+**Pros:** Adding a node moves a fraction of keys rather than reshuffling almost everything. **Cons:** Uneven key distribution without enough virtual nodes; hot keys remain hot even with balanced placement. **Use when:** Distributed caches or sharded key-value stores need membership changes with limited data movement.
+
+### 2. LRU and LFU eviction
+
+When memory is full, the cache must choose what to remove. LRU removes the item not used for the longest time; LFU removes the least frequently used item.
+
+**Workflow:** (1) Track a recency list or approximate frequency counter on access. (2) On insertion at capacity, select the least valuable entry. (3) Evict it and update memory/accounting metrics. (4) TTL expiration independently removes entries that are no longer valid.
+
+**Pros:** LRU adapts quickly to changing workloads; LFU protects consistently popular keys. **Cons:** LRU can evict long-term hot values after a scan; LFU can keep formerly popular items too long and requires counters. **Use when:** A bounded in-memory cache must prioritize a working set.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

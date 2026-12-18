@@ -294,6 +294,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Conditional seat reservation with a lease
+
+A seat can be sold once. A reservation briefly holds it while payment is completed.
+
+**Workflow:** (1) Read the seat version/state. (2) Atomically update only if state is `AVAILABLE` and version matches, assigning a reservation ID and expiry. (3) Charge payment while the lease is valid. (4) Commit to `SOLD` on payment success or release to `AVAILABLE` after failure/expiry.
+
+**Pros:** Database condition guarantees one winner under concurrent requests. **Cons:** Lock/lease expiration, payment latency, and cleanup are complex. **Use when:** Scarce inventory must never be oversold.
+
+### 2. Virtual waiting room
+
+A queue controls admission before users reach a hot inventory service.
+
+**Workflow:** (1) Users receive signed queue tokens. (2) Admission workers let a fixed rate of tokens through. (3) Tokens expire and are bound to a session/event. (4) Inventory APIs still enforce their own seat transaction rules.
+
+**Pros:** Protects services from traffic spikes and bot surges. **Cons:** Queueing increases user wait and does not replace correct inventory locking. **Use when:** An event launch creates an extreme, short-lived spike.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

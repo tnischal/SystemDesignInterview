@@ -300,6 +300,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Event-time windows and watermarks
+
+Event time is when an event actually occurred; processing time is when the stream system received it. A watermark estimates when sufficiently old events are unlikely to arrive.
+
+**Workflow:** (1) Events carry event timestamp and ingestion timestamp. (2) Processor groups by key into tumbling/sliding windows using event time. (3) Watermark advances as sources progress. (4) Emit final result when watermark passes window end; accept or route later records under an allowed-lateness policy.
+
+**Pros:** Correctly groups delayed/out-of-order events. **Cons:** Waiting for late data delays final results; very late events need correction/retraction policy. **Use when:** Analytics must align events by when users performed actions.
+
+### 2. Checkpointed stream processing
+
+A checkpoint saves both operator state and source offsets so a failed processor can recover consistently.
+
+**Workflow:** (1) At a checkpoint barrier, each operator snapshots its aggregation state. (2) Source offsets and sink transaction state are captured with it. (3) On failure, restore latest completed checkpoint. (4) Replay from saved offsets; write to an idempotent or transactional sink.
+
+**Pros:** Recovery without losing all stream progress; supports exactly-once state semantics with compatible sinks. **Cons:** Checkpoints cost storage/network and slow recovery if too frequent or large. **Use when:** Continuous aggregates must survive worker or node failures.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

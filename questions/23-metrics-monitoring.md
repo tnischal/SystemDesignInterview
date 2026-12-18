@@ -293,6 +293,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Time-series aggregation and downsampling
+
+Metrics contain many timestamped samples. Older data can be summarized to reduce storage while keeping trend queries useful.
+
+**Workflow:** (1) Group samples by series and time bucket. (2) Compute appropriate aggregates such as min/max/sum/count or histogram buckets. (3) Store coarse rollups for older periods. (4) Query the finest resolution available for the selected time range.
+
+**Pros:** Large storage and query savings. **Cons:** Aggregates lose raw detail; averages alone hide spikes, so preserve min/max/count or histograms. **Use when:** Dashboards query months or years of metric history.
+
+### 2. Windowed alert evaluation with hysteresis
+
+Alerts evaluate a metric over a time window rather than paging on one noisy sample. Hysteresis prevents rapid flip-flopping.
+
+**Workflow:** (1) Evaluate rule over recent samples and minimum data coverage. (2) Trigger only after threshold is breached for a configured duration. (3) Keep alert firing until a lower recovery threshold or hold period is met. (4) Deduplicate by rule and labels before notifying.
+
+**Pros:** Reduces false alarms and alert storms. **Cons:** Adds detection delay and requires good missing-data behavior. **Use when:** Metrics are noisy or sampled intermittently.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

@@ -296,6 +296,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Atomic reservation with compare-and-set
+
+A stock reservation must not allow two checkouts to consume the same last item. A conditional update makes the check and decrement one indivisible database operation.
+
+**Workflow:** (1) Read or attempt an update for `(sku, location)`. (2) Execute `UPDATE ... SET reserved = reserved + q WHERE on_hand - reserved >= q AND version = expected_version`. (3) If one row changed, insert a reservation and ledger event in the same transaction. (4) If zero rows changed, reload and return unavailable/retry.
+
+**Pros:** Prevents overselling under races. **Cons:** Popular SKUs create row contention; clients need bounded retries. **Use when:** Inventory is a correctness-critical quantity.
+
+### 2. Expiring reservations and compensating release
+
+A reservation is temporary until payment or fulfillment succeeds.
+
+**Workflow:** (1) Create reservation with expiration. (2) Payment success transitions it to committed/sold. (3) A sweeper finds expired pending reservations in batches. (4) It conditionally releases reserved quantity and appends a ledger event exactly once.
+
+**Pros:** Prevents abandoned carts from holding stock forever. **Cons:** Sweeper lag means stock is briefly unavailable; idempotency is needed on release. **Use when:** Checkout spans user interaction or payment processing.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

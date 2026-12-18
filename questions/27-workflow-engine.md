@@ -304,6 +304,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Durable state machine with event history
+
+A workflow run is a long-lived state machine. Each input/result advances a durable cursor so a coordinator can restart and continue.
+
+**Workflow:** (1) Pin a run to an immutable workflow definition version. (2) Append a run event such as `TaskScheduled` or `TaskCompleted`. (3) Update current state/cursor transactionally with the event. (4) On restart, restore a snapshot and replay later events.
+
+**Pros:** Auditable recovery and deterministic progress. **Cons:** Event schemas and replay behavior must remain compatible; history can grow large. **Use when:** Processes last minutes to months and survive service restarts.
+
+### 2. Durable timers and task leases
+
+Timers and leases let the engine wait without keeping a thread open, then safely dispatch work.
+
+**Workflow:** (1) Persist a timer due time or task-ready record. (2) Scheduler scans due partitions and grants worker a lease/fencing token. (3) Worker reports result before lease expiry. (4) If lease expires, task can be retried; idempotency prevents duplicated side effects.
+
+**Pros:** Scales long waits and recovers crashed workers. **Cons:** Timer precision, lease renewal, and duplicate task execution need explicit design. **Use when:** Workflows include delays, callbacks, or human approval.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

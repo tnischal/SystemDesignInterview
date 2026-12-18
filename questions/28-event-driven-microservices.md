@@ -295,6 +295,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Transactional outbox
+
+A service must update its database and publish an event. Writing to the database and broker separately creates a dual-write failure: one may succeed while the other fails.
+
+**Workflow:** (1) In one local DB transaction, update business rows and insert an outbox event. (2) A relay reads unpublished events and publishes them. (3) After broker acknowledgement, mark event published. (4) If relay crashes, it republishes; consumer deduplication handles duplicates.
+
+**Pros:** Prevents lost events between database commit and publish. **Cons:** Delivery is at-least-once; outbox cleanup and relay lag need management. **Use when:** Database changes must reliably produce downstream events.
+
+### 2. Inbox deduplication and saga compensation
+
+Consumers may see the same event more than once. An inbox records processed IDs; a saga coordinates multi-service actions.
+
+**Workflow:** (1) Consumer inserts `(consumer,event_id)` with a unique constraint. (2) If it already exists, acknowledge without repeating side effects. (3) Otherwise update local state and commit inbox row together. (4) For a multi-service process, emit success/failure events and run compensating steps on permanent failure.
+
+**Pros:** Safe event replay and recoverable cross-service business flows. **Cons:** Inbox storage grows; compensations may not undo external reality exactly. **Use when:** At-least-once messaging drives service state changes.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

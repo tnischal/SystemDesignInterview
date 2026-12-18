@@ -292,6 +292,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Key-based partitioning and ordered logs
+
+A message key maps messages to one partition. A partition leader appends to an ordered log and replicas copy that log.
+
+**Workflow:** (1) Hash the message key to choose a partition. (2) Append at the leader's next offset. (3) Replicas acknowledge according to the configured durability policy. (4) Consumers read increasing offsets; order is guaranteed within a partition, not across the whole topic.
+
+**Pros:** Parallelism across partitions with simple per-key ordering. **Cons:** Hot keys overload one partition; changing partition count can change key placement. **Use when:** Related events need order while many unrelated keys process in parallel.
+
+### 2. Consumer offsets and at-least-once processing
+
+An offset records the next message a consumer group should read. Committing it too early loses work; committing after work can cause duplicates after a crash.
+
+**Workflow:** (1) Poll records at committed offset. (2) Process and durably write side effects. (3) Commit offset only after successful processing. (4) On restart, replay from last committed position and deduplicate by event ID.
+
+**Pros:** Simple recovery and replay. **Cons:** Duplicate processing is expected; exactly-once requires transactional coordination with the output store. **Use when:** Durable event processing must recover from worker crashes.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

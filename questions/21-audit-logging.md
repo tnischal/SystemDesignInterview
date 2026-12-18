@@ -289,6 +289,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### Hash chaining for tamper evidence
+
+A hash chain makes a changed or removed audit event detectable. Each record includes a hash of itself and the previous record.
+
+**Workflow:** (1) Canonicalize event fields. (2) Compute `event_hash = H(previous_hash || canonical_event)`. (3) Append event and hash in order for a tenant/partition. (4) Periodically sign or externally anchor a bundle root so an attacker cannot rewrite the entire chain unnoticed.
+
+**Pros:** Detects modifications and missing records within an anchored range. **Cons:** A hash chain alone does not prevent deletion or prove who created the event; signing/key custody and ordering matter. **Use when:** Audit evidence must be verifiable after storage.
+
+### Merkle tree for bundle verification
+
+A Merkle tree summarizes many events in one root hash.
+
+**Workflow:** (1) Hash each event as a leaf. (2) Hash pairs of child hashes up the tree. (3) Sign/store the root for a time range. (4) Verify one event using its short sibling proof instead of rereading the whole archive.
+
+**Pros:** Efficient proof for large immutable bundles. **Cons:** Bundle construction and proof bookkeeping add complexity. **Use when:** Auditors need efficient integrity proofs for archived logs.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

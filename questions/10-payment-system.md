@@ -297,6 +297,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Idempotency-key state machine
+
+A timeout does not tell a client whether a charge succeeded. An idempotency key lets the same request safely retrieve the first operation's result.
+
+**Workflow:** (1) Scope key by merchant and operation and hash the request body. (2) Atomically create `IN_PROGRESS` if the key is new. (3) If it already exists, reject a different request hash or return/wait for the stored result. (4) Persist terminal response and provider reference before marking complete.
+
+**Pros:** Prevents duplicate charges from client retries. **Cons:** Keys need retention, concurrency control, and careful handling of ambiguous provider outcomes. **Use when:** Any payment, refund, or capture endpoint can be retried.
+
+### 2. Saga and reconciliation
+
+A payment crosses systems that cannot share one database transaction. A saga coordinates local steps and compensating actions; reconciliation repairs unknown outcomes.
+
+**Workflow:** (1) Record a durable payment state and outbox event. (2) Call the provider with a stable request ID. (3) On success/failure, transition state and append a ledger event; on timeout, mark outcome unknown rather than retrying blindly. (4) Query provider callbacks/settlement data and reconcile discrepancies.
+
+**Pros:** Coordinates independent systems without distributed transactions. **Cons:** Temporary partial states and compensations are normal; reconciliation is operationally necessary. **Use when:** A workflow spans the payment database, PSP, and ledger.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?

@@ -293,6 +293,24 @@ Every design chooses among latency, cost, availability, consistency, and operati
 - Favor proven SQL/KV/object/stream primitives over a custom distributed state engine.
 - Start from measured data; expand shards and replicas only from actual CPU, IOPS, lag, and request skew.
 
+## Algorithms to explain in an interview
+
+### 1. Route matching by specificity
+
+A gateway may have many route patterns. It should choose the most specific valid route predictably.
+
+**Workflow:** (1) Normalize host, path, and method. (2) Find matching exact and parameterized routes. (3) Select the highest-priority/specificity match. (4) Apply authentication, quotas, transforms, and upstream policy before forwarding.
+
+**Pros:** Central policy and consistent routing. **Cons:** Ambiguous patterns and large route tables can create errors or slow lookups. **Use when:** Many APIs share one entry point and governance layer.
+
+### 2. Circuit breaker
+
+A circuit breaker temporarily stops calls to a failing backend so the gateway does not amplify an outage.
+
+**Workflow:** (1) Count failures/timeouts in a rolling interval. (2) Open the circuit after a threshold and return a controlled error/fallback. (3) After a cooldown, allow a small half-open probe. (4) Close on success or reopen on failure.
+
+**Pros:** Protects backend capacity and reduces cascading failures. **Cons:** Thresholds can trip too early or recover slowly; it does not fix the dependency. **Use when:** Gateway calls remote services with latency or failure risk.
+
 ## 17. Interview discussion prompts
 
 1. What invariant is strict and what can be eventually consistent?
