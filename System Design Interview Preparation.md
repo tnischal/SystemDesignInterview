@@ -83,6 +83,25 @@ The 30 detailed solutions use illustrative FAANG-style scale assumptions and cov
 
 ---
 
+### Bonus: 10 AI System Design Solutions
+
+Recently reported AI-era questions, in the same format. [Browse the AI-System-Design folder](AI-System-Design/).
+
+| # | Solution |
+|---:|---|
+| A1 | [ChatGPT / LLM Chat Service](AI-System-Design/01-chatgpt-llm-chat-service.md) |
+| A2 | [LLM Inference Serving Platform](AI-System-Design/02-llm-inference-serving-platform.md) |
+| A3 | [Enterprise RAG System](AI-System-Design/03-enterprise-rag-system.md) |
+| A4 | [AI Agent Platform](AI-System-Design/04-ai-agent-platform.md) |
+| A5 | [AI Coding Assistant (Copilot-style)](AI-System-Design/05-ai-coding-assistant.md) |
+| A6 | [AI Customer Support Assistant](AI-System-Design/06-ai-customer-support-assistant.md) |
+| A7 | [Short-Video Recommendation System](AI-System-Design/07-short-video-recommendation-system.md) |
+| A8 | [Semantic Search / Vector Database](AI-System-Design/08-semantic-search-vector-database.md) |
+| A9 | [Distributed LLM Training Platform](AI-System-Design/09-llm-training-platform.md) |
+| A10 | [LLM Gateway (Multi-Provider)](AI-System-Design/10-llm-gateway.md) |
+
+---
+
 ## 3. System Design Interview Checklist
 
 For each system design problem, cover:
